@@ -127,6 +127,30 @@ async def unified_websocket(ws: WebSocket) -> None:
             }
         )
 
+    async def start_turn_with_handoff(payload: dict[str, Any]):
+        """Retry a new turn only after the previous completed turn releases."""
+        try:
+            return await turns.start_turn(payload)
+        except RuntimeError as exc:
+            if "Session already has an active or recovering turn" not in str(exc):
+                raise
+            session_id = str(payload.get("session_id") or "").strip()
+            if not session_id:
+                raise
+            for _ in range(20):
+                await asyncio.sleep(0.05)
+                active = await turns.check_active_turn(session_id)
+                if active and str(active.get("status") or "") in {
+                    "queued", "running", "waiting_input", "recovering"
+                }:
+                    raise
+                try:
+                    return await turns.start_turn(payload)
+                except RuntimeError as retry:
+                    if "Session already has an active or recovering turn" not in str(retry):
+                        raise
+            raise
+
     async def stop_subscription(key: str) -> None:
         task = subscription_tasks.pop(key, None)
         if task is None:
@@ -219,7 +243,7 @@ async def unified_websocket(ws: WebSocket) -> None:
 
             if msg_type in {"message", "start_turn"}:
                 try:
-                    _, turn = await turns.start_turn(
+                    _, turn = await start_turn_with_handoff(
                         {
                             key: value
                             for key, value in msg.items()
