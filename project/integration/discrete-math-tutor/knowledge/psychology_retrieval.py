@@ -65,7 +65,13 @@ def retrieve(query,fallback_chunks,*,limit=6,preferred_types=()):
             matched={term for term in query_concepts if term in title}
             priority=0 if any(term==title for term in query_concepts) else 1
             if not matched:
-                matched={term for term in title.split('和') if len(term)>=3 and term in _compact(query)}
+                # 问句里通常包含完整句子；用实词命中短标题，避免
+                # “心理学研究过程……”被一个泛泛的章节词抢走。
+                query_terms = terms_for(query)
+                matched={term for term in query_terms
+                         if len(term)>=2 and term in title}
+                if not matched:
+                    matched={term for term in title.split('和') if len(term)>=3 and term in _compact(query)}
                 priority=2
             if not matched:continue
             group=_group(blocks,index)
