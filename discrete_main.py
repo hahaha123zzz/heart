@@ -1,4 +1,5 @@
 import re
+from project.heart_rag import retrieve_tool
 
 STRONG_TERMS = {
     "单射","满射","双射",
@@ -139,7 +140,7 @@ if __name__ == "__main__":
     print(f"{'Query':<22}{'相关id':<12}{'返回id列表':<22}{'Precision':<10}{'Recall':<10}{'F1'}")
     print("-"*85)
     for q, gold_ids in test_data:
-        raw, branch = hybrid_search(q)
+        raw, branch = retrieve_tool(q)
         res = rerank(raw, q)
         pred_ids = [x["id"] for x in res]
         rel = set(gold_ids)
