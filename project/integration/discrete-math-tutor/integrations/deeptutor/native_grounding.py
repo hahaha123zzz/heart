@@ -7,21 +7,30 @@ def prepare_selection(request, tutor):
         # Native chat must receive the same host-retrieved textbook evidence as
         # the ordinary answer path; otherwise the upstream model may answer
         # from general knowledge without a verifiable citation.
-        from knowledge.knowledge_units import retrieve_units
-        from knowledge.query_understanding import understand
-        understanding = understand(request.message)
-        units = retrieve_units(
-            request.message,
-            limit=6,
-            section_hints=tuple(candidate.section_id for candidate in understanding.candidates),
-        )
-        if units:
-            chunks = list(units)
+        from knowledge.course_config import PSYCHOLOGY
+
+        if PSYCHOLOGY:
+            from knowledge import psychology_retrieval
+            chunks = psychology_retrieval.retrieve(request.message, [], limit=6)
         else:
             from knowledge.hybrid_retrieval import expand_section_context, retrieve_hybrid
-            chunks = expand_section_context(
-                retrieve_hybrid(understanding.retrieval_query, tutor.textbook_chunks, limit=6)
+            from knowledge.query_understanding import understand
+            from knowledge.knowledge_units import retrieve_units
+            understanding = understand(request.message)
+            units = retrieve_units(
+                request.message,
+                limit=6,
+                section_hints=tuple(candidate.section_id for candidate in understanding.candidates),
             )
+            if units:
+                chunks = list(units)
+            else:
+                fallback_chunks = getattr(tutor, "textbook_chunks", None)
+                if fallback_chunks is None:
+                    return [], []
+                chunks = expand_section_context(
+                    retrieve_hybrid(understanding.retrieval_query, fallback_chunks, limit=6)
+                )
         if not chunks:
             return [], []
         from .native_grounding import prepare_retrieval

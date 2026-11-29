@@ -16,13 +16,22 @@ from functools import lru_cache
 from pathlib import Path
 
 from knowledge.concept_aliases import expand_query
+from knowledge.course_config import PSYCHOLOGY, PSYCHOLOGY_DIR
 from knowledge.query_understanding import understand
 from knowledge.textbook import TextbookChunk, terms_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_INDEX = ROOT / "knowledge/rag_index_v2.sqlite3"
-DEFAULT_INDEX = ROOT / ".runtime/textbook-units-v1.sqlite3"
+SOURCE_INDEX = (
+    PSYCHOLOGY_DIR / "rag_index.sqlite3"
+    if PSYCHOLOGY
+    else ROOT / "knowledge/rag_index_v2.sqlite3"
+)
+DEFAULT_INDEX = (
+    PSYCHOLOGY_DIR / ".runtime/textbook-units.sqlite3"
+    if PSYCHOLOGY
+    else ROOT / ".runtime/textbook-units-v1.sqlite3"
+)
 UNIT_HEADING = re.compile(
     r"(?<![A-Za-z0-9])(定义|定理|推论|引理|命题|例)\s*(\d+)\s*[.．]\s*(\d+)(?![A-Za-z0-9])"
 )

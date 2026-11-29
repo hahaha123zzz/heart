@@ -72,6 +72,21 @@ class HeartCourseRagTool(BaseTool):
                 result = {"sources": evidence}
         error = result.get("error_type")
         if error in ("not_ready", "unavailable"):
+            from knowledge.legacy_retirement import enabled as legacy_enabled
+
+            if legacy_enabled():
+                evidence = await asyncio.to_thread(_verified_sources, query, limit, context)
+                if evidence:
+                    # 固定 LightRAG 尚未安装时，保留本机已验证教材索引的
+                    # 兼容路径；仍由同一证据核验和角标绑定把关。
+                    result = {
+                        "sources": evidence,
+                        "backend": "legacy",
+                        "mode": "legacy",
+                        "cache_hit": False,
+                    }
+                    error = None
+        if error in ("not_ready", "unavailable"):
             return ToolResult(content="教材检索后端暂不可用，请稍后重试；不要编造依据。",
                               success=False, metadata={"query": query, "error": error})
         if error == "timeout":

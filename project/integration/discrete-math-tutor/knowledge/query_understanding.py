@@ -13,9 +13,14 @@ from functools import lru_cache
 from pathlib import Path
 
 from knowledge.answer_ranking import question_kind
+from knowledge.course_config import PSYCHOLOGY, PSYCHOLOGY_DIR
 
 
-INDEX = Path(__file__).resolve().parent / "rag_index_v2.sqlite3"
+INDEX = (
+    PSYCHOLOGY_DIR / "rag_index.sqlite3"
+    if PSYCHOLOGY
+    else Path(__file__).resolve().parent / "rag_index_v2.sqlite3"
+)
 
 ALIASES = (
     ("并排顺序", "排列"),
@@ -49,6 +54,11 @@ QUESTION_PATTERNS = (
     r"哪些",
     r"哪一类",
     r"哪类",
+)
+
+HEADING_LINE = re.compile(
+    r"^(?:\d+[.．]\s*|[一二三四五六七八九十]+、\s*|"
+    r"[（(][一二三四五六七八九十]+[）)]\s*|第[一二三四五六七八九十]+节\s*)"
 )
 
 QUERY_FILLER = (
@@ -190,24 +200,44 @@ def _number_depth(title: str) -> int:
     return max(0, len(re.findall(r"\d+", first)) - 1)
 
 
+def _heading_concepts(text: str) -> tuple[str, ...]:
+    """Use subsection headings inside a chunk, not only the chapter title."""
+    concepts: list[str] = []
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not (2 <= len(line) <= 80 and HEADING_LINE.match(line)):
+            continue
+        title = HEADING_LINE.sub("", line)
+        concepts.extend(_concept_units(title))
+    return tuple(dict.fromkeys(concepts))
+
+
 @lru_cache(maxsize=4)
 def _section_catalog(path_value: str, modified_ns: int) -> tuple[_SectionEntry, ...]:
     del modified_ns
     with closing(sqlite3.connect(path_value)) as db:
         rows = db.execute(
-            "SELECT DISTINCT chapter_id,section_id,section FROM chunks "
+            "SELECT chapter_id,section_id,section,text FROM chunks "
             "WHERE section_id IS NOT NULL ORDER BY chapter_id,section_id"
         ).fetchall()
+    grouped: dict[tuple[int, int], tuple[str, list[str]]] = {}
+    for chapter_id, section_id, title, text in rows:
+        key = (int(chapter_id), int(section_id))
+        if key not in grouped:
+            grouped[key] = (title, [])
+        grouped[key][1].append(_heading_concepts(text))
     return tuple(
         _SectionEntry(
-            chapter_id=int(chapter_id),
-            section_id=int(section_id),
+            chapter_id=chapter_id,
+            section_id=section_id,
             title=title,
             normalized=_normalize(title, title=True),
-            concepts=_concept_units(title),
+            concepts=tuple(dict.fromkeys(
+                [*_concept_units(title), *(concept for values in headings for concept in values)]
+            )),
             depth=_number_depth(title),
         )
-        for chapter_id, section_id, title in rows
+        for (chapter_id, section_id), (title, headings) in grouped.items()
     )
 
 

@@ -24,8 +24,12 @@ def learning_course_scope():
     from deeptutor.multi_user.context import get_current_user_or_none
     from deeptutor.multi_user.learning_access import current_learning_policy
     user=get_current_user_or_none()
-    if user is None or user.is_admin:
+    if user is None:
         return False
+    # 本机管理员也用于验收学生教材问答；管理员没有 learning_policy，
+    # 但仍必须获得同一套教材工具和证据约束。
+    if user.is_admin:
+        return True
     policy=current_learning_policy()
     return bool(policy and 'reading' in policy.get('allowed_surfaces',['chat','reading'])
                 and (policy.get('reading') or {}).get('material_ids'))
