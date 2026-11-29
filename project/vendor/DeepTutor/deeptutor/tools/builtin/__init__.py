@@ -922,9 +922,11 @@ class ReadSourceTool(_PromptHintsMixin, BaseTool):
                     type="string",
                     description=(
                         "The source identifier from the Attached Sources "
-                        "manifest. Begins with one of: nb- (notebook record), "
+                        "manifest, or this turn's textbook short id (S1, S2...). "
+                        "Begins with one of: nb- (notebook record), "
                         "bk- (book reference), rd- (reading unit), hs- (history "
-                        "session), qb- (question-bank entry), at- (document attachment)."
+                        "session), qb- (question-bank entry), at- (document attachment), "
+                        "or S (textbook evidence short id)."
                     ),
                 ),
             ],
@@ -1817,10 +1819,10 @@ class LoadToolsTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="load_tools",
             description=(
-                "Load one or more Extended Tools (listed in the Extended "
-                "Tools section) so they become callable. Call this BEFORE "
-                "using any extended tool; loaded tools stay available for "
-                "the rest of the session."
+                "Load one or more on-demand tools (listed in the tool catalog "
+                "without their parameters, and in the Extended Tools section) "
+                "so they become callable. Call this BEFORE using any such "
+                "tool; loaded tools stay available for the rest of the session."
             ),
             parameters=[
                 ToolParameter(

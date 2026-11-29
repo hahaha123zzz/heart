@@ -1,17 +1,30 @@
 """从受控发行选择启动一种服务；--check 只核验，--run 才替换当前进程。"""
 from __future__ import annotations
-import argparse,json,os,sys
+import argparse,json,os,sys,time
 from pathlib import Path
 from dotenv import dotenv_values
 try:
- from .student_release import verify,HROOT,VROOT
+ from .student_release import inspect,HROOT,VROOT
 except ImportError:
- from student_release import verify,HROOT,VROOT
+ from student_release import inspect,HROOT,VROOT
 
-def plan(root:Path,service:str,values:dict):
- root=root.resolve(strict=True);active=json.loads((root/"active-release.json").read_text("utf-8"));release=Path(active["release_path"]).resolve(strict=True)
+def active_release(root:Path):
+ """一次启动只解析一次发行指针；三个服务共用同一份已解析结果。"""
+ root=root.resolve(strict=True);active=json.loads((root/"active-release.json").read_text("utf-8"))
+ if not isinstance(active.get("release_id"),str):raise ValueError("invalid_active_release")
+ release=Path(active["release_path"]).resolve(strict=True)
  if not release.is_relative_to(root/"releases"):raise ValueError("invalid_active_release")
- manifest=verify(release)
+ return active,release
+
+def plan(root:Path,service:str,values:dict,timing:dict|None=None,active=None):
+ root=root.resolve(strict=True)
+ if active is None:active,release=active_release(root)
+ else:active,release=active
+ if not release.is_relative_to(root/"releases"):raise ValueError("invalid_active_release")
+ began=time.perf_counter()
+ manifest=inspect(release)
+ if timing is not None:timing.update(release_seconds=time.perf_counter()-began,
+  file_count=len(manifest["files"]),release_id=manifest["release_id"],service=service)
  if manifest["release_id"]!=active["release_id"]:raise ValueError("active_identity_mismatch")
  env={**os.environ,**{k:v for k,v in values.items() if isinstance(v,str)}}
  for key in ("DEEPTUTOR_HOME","TUTOR_PSYCHOLOGY_DIR","COURSE_DATABASE_URL","DATABASE_URL","POSTGRES_HOST","POSTGRES_DATABASE","HEART_MODEL_ENCRYPTION_KEY","DEEPTUTOR_BRIDGE_TOKEN"):
@@ -28,15 +41,16 @@ def plan(root:Path,service:str,values:dict):
  if len(set(ports))!=3 or any(not 1<=port<=65535 for port in ports):raise ValueError("invalid_service_ports")
  host_port,worker_port,web_port=map(str,ports)
  host_url="http://127.0.0.1:"+host_port;worker_url="http://127.0.0.1:"+worker_port
+ single=values.get("HEART_SINGLE_BACKEND")=="1"
  host=release/HROOT;vendor=release/VROOT
- env.update(DEEPTUTOR_NATIVE_ENABLED="1",DEEPTUTOR_AUTOSTART="0",CLEANUP_EXPIRED_ON_STARTUP="0",DEEPTUTOR_BACKEND_URL=worker_url,DEEPTUTOR_HOST_URL=host_url)
+ env.update(DEEPTUTOR_NATIVE_ENABLED="1",DEEPTUTOR_AUTOSTART="0",CLEANUP_EXPIRED_ON_STARTUP="0",DEEPTUTOR_BACKEND_URL=(host_url if single else worker_url),DEEPTUTOR_HOST_URL=host_url)
  env["PYTHONPATH"]=os.pathsep.join([str(host),str(vendor),*filter(None,env.get("HEART_RUNTIME_EARLY_PATHS","").split(os.pathsep))])
  if service in {"host","worker"}:
   python_key="HEART_WORKER_PYTHON" if service=="worker" else "HEART_RUNTIME_PYTHON"
   python=Path(env.get(python_key) or env.get("HEART_RUNTIME_PYTHON") or root/"environments"/manifest["release_id"]/("Scripts/python.exe" if os.name=="nt" else "bin/python"))
   if not python.is_file():raise ValueError("target_python_environment_missing")
   if service=="host":
-   args=["uvicorn","main:app","--host","127.0.0.1","--port",host_port]
+   args=["uvicorn","main:asgi" if single else "main:app","--host","127.0.0.1","--port",host_port]
    entry="runpy.run_module('uvicorn',run_name='__main__')"
   else:
    args=[str(host/"integrations/deeptutor/worker.py"),"--home",env["DEEPTUTOR_HOME"],"--port",worker_port]
@@ -50,7 +64,7 @@ def plan(root:Path,service:str,values:dict):
  # 网页进程只拿代理与鉴权所需配置，不继承 PG、加密密钥和项目模型 Key。
  keep={"PATH","SYSTEMROOT","TEMP","TMP","HOME","LANG","NODE_EXTRA_CA_CERTS"}
  front={key:value for key,value in env.items() if key in keep or key.startswith(("HEART_PRIVATE_LOGIN_","DEEPTUTOR_AUTH_"))}
- front.update(PORT=web_port,HOSTNAME="127.0.0.1",NODE_ENV="production",DEEPTUTOR_API_BASE_URL=worker_url,DEEPTUTOR_BACKEND_URL=worker_url,HEART_API_BASE_URL=host_url,DEEPTUTOR_HOST_URL=host_url,DEEPTUTOR_BRIDGE_TOKEN=env["DEEPTUTOR_BRIDGE_TOKEN"],NEXT_PUBLIC_AUTH_ENABLED="true",DEEPTUTOR_AUTH_ENABLED="true")
+ front.update(PORT=web_port,HOSTNAME="127.0.0.1",NODE_ENV="production",DEEPTUTOR_API_BASE_URL=(host_url if single else worker_url),DEEPTUTOR_BACKEND_URL=(host_url if single else worker_url),HEART_API_BASE_URL=host_url,DEEPTUTOR_HOST_URL=host_url,DEEPTUTOR_BRIDGE_TOKEN=env["DEEPTUTOR_BRIDGE_TOKEN"],NEXT_PUBLIC_AUTH_ENABLED="true",DEEPTUTOR_AUTH_ENABLED="true")
  return [str(node),"server.js"],web,front
 
 def main():

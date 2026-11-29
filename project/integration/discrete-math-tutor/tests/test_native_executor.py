@@ -111,6 +111,22 @@ class NativeExecutorTests(Q5TestBase):
         self.assertEqual(self.executor.run(req)['answer_status'],'answered')
         self.assertEqual(self.backend.starts[0]['reading_viewport'],{'chapter_id':2})
 
+    def test_empty_knowledge_bases_are_not_sent_to_worker(self):
+        self.executor.run(self.request())
+        self.assertNotIn('knowledge_bases',self.backend.starts[0])
+
+    def test_publish_gate_blocks_unverified_native_answer(self):
+        with patch('agents.agent_loop_service._publish_gate',
+                   return_value=lambda text,outcome:(False,'rejected')):
+            result=self.executor.run(self.request())
+        self.assertEqual(result['answer_status'],'quality_rejected')
+        self.assertEqual(result['reply'],'rejected')
+
+    def test_source_label_uses_chapter_page_and_section(self):
+        from integrations.deeptutor.native_executor import _source_label
+        self.assertEqual(_source_label({'chapter_id':2,'page':7,'location':{'section':'第一节'}}),
+                         '第2章第7页 · 第一节')
+
     def test_deleted_epoch_prevents_stream_publication(self):
         from database.database import session_scope
         from database.models import MemoryControlRow
@@ -164,3 +180,23 @@ class ArtifactAuthenticationTests(unittest.TestCase):
                 router.native_artifact('task','file','student','session','0'*64)
         self.assertEqual(raised.exception.status_code,403)
         self.assertEqual(calls,[])
+
+
+class PublicationResultTests(unittest.TestCase):
+    def test_short_id_answer_keeps_links_and_fills_source_labels(self):
+        from integrations.deeptutor.native_executor import _publication_result
+        labels = ['第5章第5页 · 自变量']
+        answer = '正文[教材第5章第5页](#dt-material-x "citation")'
+        public = _publication_result({}, answer, labels)
+        self.assertEqual(public['reply'], answer)
+        self.assertEqual(public['pdf_references'], [])
+        self.assertEqual(public['textbook_sources'], labels)
+
+    def test_gate_references_are_kept(self):
+        from integrations.deeptutor.native_executor import _publication_result
+        reference = {'source_index': 0, 'evidence': {}}
+        public = _publication_result(
+            {'pdf_references': [reference], 'textbook_sources': ['第1章']}, '正文', ['第2章'])
+        self.assertEqual(public['pdf_references'], [reference])
+        self.assertEqual(public['textbook_sources'], ['第1章'])
+        self.assertEqual(public['reply'], '正文')

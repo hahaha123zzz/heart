@@ -7,13 +7,14 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from typing import Optional
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi import HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 import mimetypes
 # Windows 注册表可能将 .js 标成 text/plain；模块与 PDF worker 需要正确 MIME。
 mimetypes.add_type("application/javascript", ".js")
@@ -30,6 +31,15 @@ from integrations.deeptutor.runtime_config import application_lifespan
 from knowledge.course_config import COURSE_TITLE,COURSE_ID,PSYCHOLOGY
 
 app = FastAPI(title=COURSE_TITLE+" AI 助教", version="0.8.0", lifespan=application_lifespan)
+
+@app.middleware("http")
+async def retire_legacy_chat(request, call_next):
+    from knowledge.legacy_retirement import MESSAGE, enabled
+    if request.url.path in ("/api/chat", "/api/chat/stream") and not enabled():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=410, content={"detail": MESSAGE})
+    return await call_next(request)
+
 app.include_router(web_router)
 from auth_api import router as auth_router
 app.include_router(auth_router)
@@ -62,8 +72,6 @@ if not PSYCHOLOGY:
     app.include_router(truth_table_router)
     from relation_api import router as relation_router
     app.include_router(relation_router)
-FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 from agents.intent_policy import IntentPolicy
 # 配置错误在初始化业务服务前暴露，不静默开放灰度。
 IntentPolicy.from_env()
@@ -77,6 +85,9 @@ app.state.memory_llm = orchestrator.llm
 init_db()
 recover_interrupted_submissions()
 _PURGED = orchestrator.memory.cleanup_expired() if os.getenv('CLEANUP_EXPIRED_ON_STARTUP', '1') == '1' else 0
+_PROCESS_STARTED = time.perf_counter()
+_HEALTH_RECORDED = False
+_HEALTH_LOCK = threading.Lock()
 
 
 from models.chat_request import ChatRequest
@@ -90,9 +101,19 @@ class TestAccountRequest(BaseModel):
 
 @app.get("/health")
 def health():
+    global _HEALTH_RECORDED
     from knowledge.inference_runtime import runtime_status
     from knowledge.fixed_book import active, enabled
+    from knowledge.startup_trace import current, startup_id
     fixed = active()
+    if not _HEALTH_RECORDED:
+        with _HEALTH_LOCK:
+            if not _HEALTH_RECORDED:
+                _HEALTH_RECORDED = True
+                current().record('host.health.first_ok', parent='host',
+                                 seconds=time.perf_counter() - _PROCESS_STARTED,
+                                 fixed_ready=fixed is not None,
+                                 startup_seconds=getattr(fixed, 'start_seconds', None))
     return {
         "status": "ok",
         "course_id":COURSE_ID,
@@ -101,28 +122,10 @@ def health():
         "purged_expired_accounts": _PURGED,
         "rag_runtime": runtime_status(),
         "fixed_book": {"enabled": enabled(), "ready": fixed is not None,
-                       "startup_seconds": getattr(fixed, 'start_seconds', None)},
+                       "startup_seconds": getattr(fixed, 'start_seconds', None),
+                       "startup_id": startup_id()},
         "memory_worker": app.state.memory_worker.status() if getattr(app.state, "memory_worker", None) else {"enabled": False, "running": False},
     }
-
-
-@app.get("/login", include_in_schema=False)
-def login_page():
-    return FileResponse(FRONTEND_DIR / 'login.html')
-
-
-@app.get("/", include_in_schema=False)
-def home():
-    import json
-    from knowledge.course_config import public_course
-    html=(FRONTEND_DIR/'index.html').read_text(encoding='utf-8')
-    # Force browsers holding the prior chat bundle to load the current client.
-    html=html.replace('app.js?v=20261019-markdown','app.js?v=20261024-new-chat')
-    if PSYCHOLOGY:
-        import re
-        html=re.sub(r'<script src="/static/visualizations/(?:graph|truth-table|relation-closure|relation)\.js[^\"]*" defer></script>', '', html)
-    config=json.dumps(public_course(),ensure_ascii=False).replace('<','\\u003c')
-    return HTMLResponse(html.replace('<head>','<head><script>window.TutorCourse='+config+';</script>',1))
 
 
 @app.get("/api/figures/{figure_id}/image", include_in_schema=False)
@@ -142,6 +145,9 @@ def figure_image(figure_id: str, sha256: str | None = None, version: str | None 
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
+    from knowledge.legacy_retirement import MESSAGE, enabled
+    if not enabled():
+        raise HTTPException(410, MESSAGE)
     _validate_pdf_request(request)
     return _run_turn(request)
 
@@ -270,6 +276,9 @@ def _execute_task_turn(request, context, resolved, intercept, guard, progress, *
 
 @app.post("/api/chat/stream")
 async def chat_stream(request: ChatRequest):
+    from knowledge.legacy_retirement import MESSAGE, enabled
+    if not enabled():
+        raise HTTPException(410, MESSAGE)
     _validate_pdf_request(request)
     async def events():
         loop = asyncio.get_running_loop()
@@ -436,3 +445,8 @@ def cancel_task(task_id: str, request: TaskCancelRequest):
         return repository.cancel(request.student_id, request.session_id, task_id, request.task_revision)
     except TaskConflict as exc:
         return {"reply": str(exc), "answer_status": exc.code, "step_advanced": False}
+# 单进程后端：宿主与原生运行时共用一个端口；启用时由组合应用分派路由。
+# 保留 `app` 为宿主 FastAPI，端点里的 app.state 依赖不能换成组合对象。
+from integrations.deeptutor.single_backend import install as _install_single_backend
+
+asgi = _install_single_backend(app)

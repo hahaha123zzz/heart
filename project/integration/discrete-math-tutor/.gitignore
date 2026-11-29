@@ -21,9 +21,7 @@ Thumbs.db
 .vscode/
 .idea/
 
-reader/node_modules/
 knowledge/pdf/crops/
-frontend/visualizations/drawio/
 
 # Textbook assets and generated reader content remain external.
 knowledge/pdf/

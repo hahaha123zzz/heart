@@ -16,7 +16,7 @@ const GraphViewer=dynamic(()=>import('./graph/GraphViewer'),{ssr:false,loading:(
 const button='rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50'
 export default function KnowledgeGraph(){
   const router=useRouter(),params=useSearchParams(),auth=useAuthStatus()
-  const chapterValue=Number(params.get('chapter')||1),chapter=chapterValue>=1&&chapterValue<=11?chapterValue:1
+  const chapterValue=Number(params.get('chapter')||1),chapter=chapterValue>=1&&chapterValue<=10?chapterValue:1
   const query=params.get('q')||'',focus=params.get('focus')||''
   const [draft,setDraft]=useState(query),[revision,setRevision]=useState(0),[filter,setFilter]=useState('all')
   const [detail,setDetail]=useState<NodeDetail>(),[detailError,setDetailError]=useState(''),[detailRevision,setDetailRevision]=useState(0)
@@ -40,9 +40,9 @@ export default function KnowledgeGraph(){
     if(!detail||busy)return;setBusy(true);setActionError('')
     try{
       const kc=detail.node.state.knowledge_point_id
-      if(!kc){setPendingPrompt(`请根据《实验心理学》第${chapter}章讲解“${selected}”。该实体尚无唯一确认的知识点映射，仅作讲解，不计入掌握。`,'chat');router.push('/chat');return}
+      if(!kc){setPendingPrompt(`请根据《离散数学》第${chapter}章讲解“${selected}”。该实体尚无唯一确认的知识点映射，仅作讲解，不计入掌握。`,'chat');router.push('/chat');return}
       const source=detail.sources.map(s=>s.text).join('\n').slice(0,7500)
-      const response=await apiFetch('/api/mastery-paths/topics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:selected,goal:`${practice?'练习':'学习'}《实验心理学》第${chapter}章的${selected}`,sources:[{client_ref:'graph-source',kind:'file',source_id:detail.document.id,label:`第${chapter}章教材原文`,excerpt:source,metadata:{document_id:detail.document.id,version:detail.document.version,graph_release_id:detail.release_id,mapping_version:detail.mapping_version}}],modules:[{name:selected,knowledge_points:[{id:kc,name:selected,type:'concept',topic_source_refs:['graph-source']}]}]})})
+      const response=await apiFetch('/api/mastery-paths/topics',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:selected,goal:`${practice?'练习':'学习'}《离散数学》第${chapter}章的${selected}`,sources:[{client_ref:'graph-source',kind:'file',source_id:detail.document.id,label:`第${chapter}章教材原文`,excerpt:source,metadata:{document_id:detail.document.id,version:detail.document.version,graph_release_id:detail.release_id,mapping_version:detail.mapping_version}}],modules:[{name:selected,knowledge_points:[{id:kc,name:selected,type:'concept',topic_source_refs:['graph-source']}]}]})})
       if(!response.ok)throw new Error('辅导路径创建失败，请重试。')
       const topic=await response.json();setPendingPrompt(`请${practice?'围绕这个知识点出一道题，等我作答后按教材依据反馈':'依据教材讲解这个知识点，先了解我已经会什么'}。知识点 ID：${kc}。`,'mastery_path');router.push('/learning/mastery/'+encodeURIComponent(topic.path_id)+'/sessions')
     }catch(reason){setActionError(reason instanceof Error?reason.message:'无法打开辅导，请重试。')}finally{setBusy(false)}
@@ -50,7 +50,7 @@ export default function KnowledgeGraph(){
   const filtered=data?.nodes.filter(n=>filter==='all'||(filter==='due'?n.state.review_due:n.state.kind===filter))??[]
   return <LearningShell title="教材知识图谱" subtitle="教材结构由固定图谱提供；学习状态只展示当前账号已同步的厂家结论，关联关系不代表先修或掌握。">
     <div className="flex flex-wrap items-end gap-3">
-      <label className="text-sm">章节<select aria-label="章节" value={chapter} onChange={e=>navigate({chapter:e.target.value,q:'',focus:'',node:''})} className={'ml-2 '+button}>{Array.from({length:11},(_,i)=><option key={i+1} value={i+1}>第 {i+1} 章</option>)}</select></label>
+      <label className="text-sm">章节<select aria-label="章节" value={chapter} onChange={e=>navigate({chapter:e.target.value,q:'',focus:'',node:''})} className={'ml-2 '+button}>{Array.from({length:10},(_,i)=><option key={i+1} value={i+1}>第 {i+1} 章</option>)}</select></label>
       <form className="flex min-w-0 flex-wrap gap-2" onSubmit={e=>{e.preventDefault();navigate({q:draft,focus:''})}}><input aria-label="搜索概念" value={draft} onChange={e=>setDraft(e.target.value)} maxLength={64} className={'min-w-0 max-w-full '+button}/><button className={button}>搜索</button></form>
       <button className={button} onClick={()=>setRevision(v=>v+1)}>刷新图谱与状态</button>
       {focus&&<button className={button} onClick={()=>navigate({focus:''})}>返回章节范围</button>}
@@ -64,7 +64,7 @@ export default function KnowledgeGraph(){
       {!data.nodes.length&&<p className="my-5">当前范围暂无图谱节点。请更换章节或搜索条件。</p>}
       <div className="my-4 flex flex-wrap gap-3 text-xs" aria-label="图谱状态图例">{['mastered','not_mastered','unknown','unmapped','ambiguous'].map(kind=><span key={kind} className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded-full" style={{background:stateColor(kind)}}/>{stateLabel(kind)}</span>)}</div>
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]"><section className="min-w-0"><GraphViewer/>
-        <div className="my-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">概念列表（可替代图形操作）</h2><label className="text-sm">显示状态<select aria-label="筛选学习状态" value={filter} onChange={e=>setFilter(e.target.value)} className={'ml-2 '+button}>{[['all','全部'],['mastered','厂家已掌握'],['unknown','无测评记录'],['unmapped','未映射'],['ambiguous','歧义映射'],['due','到期复习']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>
+        <div className="my-3 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">概念列表（可替代图形操作）</h2><label className="text-sm">显示状态<select aria-label="筛选学习状态" value={filter} onChange={e=>setFilter(e.target.value)} className={'ml-2 '+button}>{[['all','全部'],['mastered','已掌握'],['unknown','暂无测评'],['unmapped','未对应知识点'],['ambiguous','对应多个知识点'],['due','待复习']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label></div>
         <ul className="max-h-80 divide-y divide-border overflow-y-auto rounded-lg border border-border" aria-label="教材概念列表">{filtered.map(n=><li key={n.id}><button type="button" aria-pressed={selected===n.id} onClick={()=>useGraphStore.getState().setSelectedNode(n.id,true)} className="w-full px-3 py-3 text-left text-sm hover:bg-muted"><span className="font-medium">{n.id}</span><span className="mt-1 block text-xs text-muted-foreground">{stateLabel(n.state.kind)}{n.state.review_due?'；已到复习时间':''}{n.state.sync_pending?'；有新结果待同步':''}{n.state.sync_blocked?'；新结果同步受阻':''}</span></button></li>)}</ul>
         {!filtered.length&&data.nodes.length>0&&<p className="mt-3 text-sm">本次已加载范围没有符合条件的节点。</p>}
       </section><aside className="min-w-0 break-words rounded-xl border border-border p-4" aria-label="节点详情">

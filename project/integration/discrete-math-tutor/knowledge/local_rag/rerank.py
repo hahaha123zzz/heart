@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import json
 import logging
 import math
+import os
 from threading import Lock
 from typing import Any, Callable
 
@@ -16,12 +18,85 @@ logger = logging.getLogger(__name__)
 _RERANKER_CACHE: "OrderedDict[tuple[str, str], Any]" = OrderedDict()
 _RERANKER_CACHE_LOCK = Lock()
 _RERANKER_CACHE_MAXSIZE = 2
+_RERANK_CLIENT: Any = None
+_RERANK_CLIENT_LOCK = Lock()
 
 
 def clear_reranker_cache() -> None:
     """Drop cached reranker models (used by tests and settings changes)."""
     with _RERANKER_CACHE_LOCK:
         _RERANKER_CACHE.clear()
+
+
+def clear_rerank_api_client() -> None:
+    """Drop the keep-alive HTTP client (used by tests and settings changes)."""
+    global _RERANK_CLIENT
+    with _RERANK_CLIENT_LOCK:
+        client, _RERANK_CLIENT = _RERANK_CLIENT, None
+    if client is not None:
+        client.close()
+
+
+def _rerank_http_client() -> Any:
+    global _RERANK_CLIENT
+    with _RERANK_CLIENT_LOCK:
+        if _RERANK_CLIENT is None:
+            import httpx
+
+            _RERANK_CLIENT = httpx.Client(
+                limits=httpx.Limits(max_connections=8, max_keepalive_connections=4))
+        return _RERANK_CLIENT
+
+
+def _post_rerank(url: str, key: str, body: dict, timeout: float) -> dict:
+    response = _rerank_http_client().post(
+        url, json=body, headers={"Authorization": "Bearer " + key}, timeout=timeout)
+    response.raise_for_status()
+    return response.json()
+
+
+def warm_rerank_api() -> None:
+    """Open the rerank API connection before the first student question."""
+    if not os.environ.get("HEART_RERANK_API_URL", "").strip():
+        return
+    if not os.environ.get("HEART_RERANK_API_KEY", "").strip():
+        return
+    try:
+        api_rerank_scores("warmup", ["warmup"])
+    except Exception:
+        logger.warning("rerank api warmup failed", exc_info=True)
+
+
+def api_rerank_scores(query: str, texts: list[str]) -> list[float] | None:
+    """Score query/text pairs on a remote rerank endpoint when configured.
+
+    Returns probabilities in input order, or None when no endpoint is
+    configured so callers keep the local cross-encoder path.
+    """
+    url = os.environ.get("HEART_RERANK_API_URL", "").strip()
+    key = os.environ.get("HEART_RERANK_API_KEY", "").strip()
+    if not url or not key or not texts:
+        return None
+    model = os.environ.get("HEART_RERANK_API_MODEL", "BAAI/bge-reranker-v2-m3").strip()
+    timeout = float(os.environ.get("HEART_RERANK_API_TIMEOUT", "15"))
+    body = {
+        "model": model,
+        "query": query,
+        "documents": list(texts),
+        "top_n": len(texts),
+        "return_documents": False,
+    }
+    payload = _post_rerank(url, key, body, timeout)
+    scores: list[float | None] = [None] * len(texts)
+    for item in payload.get("results") or []:
+        index = item.get("index")
+        score = item.get("relevance_score")
+        if not isinstance(index, int) or not 0 <= index < len(texts) or not isinstance(score, (int, float)):
+            raise ValueError("重排API返回无效结果")
+        scores[index] = float(score)
+    if any(score is None for score in scores):
+        raise ValueError("重排API返回结果不完整")
+    return scores
 
 
 def _load_cross_encoder(model_name: str) -> Any:

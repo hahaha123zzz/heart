@@ -1,34 +1,54 @@
 from types import SimpleNamespace
 
 from integrations.deeptutor import tool_policy
+from integrations.deeptutor.course_rag_provider import canonical_kb_name
 
 
-def _context(message, locator=None):
-    metadata = {'reading_viewport': {'locator': locator}} if locator is not None else {}
-    return SimpleNamespace(user_message=message, metadata=metadata)
+def _context(message, capability='chat', kbs=None):
+    return SimpleNamespace(user_message=message, active_capability=capability,
+                           knowledge_bases=kbs or [], metadata={})
 
 
-def test_reading_viewport_uses_read_material_first():
-    assert tool_policy.preferred_first_tool(_context('这段什么意思', locator=7)) == 'read_material'
+def test_course_question_is_prefetched():
+    assert tool_policy.skip_kb_seed(_context('自变量是什么', kbs=[canonical_kb_name()])) is False
 
 
-def test_course_question_uses_rag_first():
-    assert tool_policy.preferred_first_tool(_context('自变量是什么')) == 'rag'
+def test_greeting_skips_prefetch():
+    assert tool_policy.skip_kb_seed(_context('你好', kbs=[canonical_kb_name()])) is True
 
 
-def test_system_question_forces_nothing():
-    assert tool_policy.preferred_first_tool(_context('今天几号')) is None
+def test_catalogue_question_skips_body_prefetch():
+    assert tool_policy.skip_kb_seed(_context('教材目录', kbs=[canonical_kb_name()])) is True
 
 
-def test_apply_sets_first_tool_only_when_unset_and_available():
-    pipeline = SimpleNamespace(initial_tool_choice=None)
-    tool_policy.apply_first_tool_choice(pipeline, _context('自变量是什么'), ['rag', 'kb_files'])
-    assert pipeline.initial_tool_choice == 'rag'
+def test_full_catalogue_phrasings_skip_body_prefetch():
+    for message in ('教材有哪些章节', '这本书哪几章', '全书目录'):
+        assert tool_policy.skip_kb_seed(_context(message, kbs=[canonical_kb_name()])) is True
 
-    pipeline.initial_tool_choice = 'ask_user'
-    tool_policy.apply_first_tool_choice(pipeline, _context('自变量是什么'), ['rag'])
-    assert pipeline.initial_tool_choice == 'ask_user'
 
-    fresh = SimpleNamespace(initial_tool_choice=None)
-    tool_policy.apply_first_tool_choice(fresh, _context('自变量是什么'), ['kb_files'])
-    assert fresh.initial_tool_choice is None
+def test_page_or_chapter_lookup_still_retrieves():
+    for message in ('自变量在哪一页', '教材目录里自变量是哪一章', '哪几章讲了自变量'):
+        assert tool_policy.skip_kb_seed(_context(message, kbs=[canonical_kb_name()])) is False
+
+
+def test_comparison_question_prefetches():
+    assert tool_policy.skip_kb_seed(
+        _context('比较信度和效度的区别', kbs=[canonical_kb_name()])) is False
+
+
+def test_courtesy_and_short_followups_skip_prefetch():
+    for message in ('谢谢', '继续', '你好呀', '好的'):
+        assert tool_policy.skip_kb_seed(_context(message, kbs=[canonical_kb_name()])) is True
+
+
+def test_system_question_skips_prefetch():
+    assert tool_policy.skip_kb_seed(_context('今天几号', kbs=[canonical_kb_name()])) is True
+
+
+def test_other_capability_skips_prefetch():
+    assert tool_policy.skip_kb_seed(_context(
+        '自变量是什么', capability='deep_research', kbs=[canonical_kb_name()])) is True
+
+
+def test_no_course_kb_keeps_existing_behavior():
+    assert tool_policy.skip_kb_seed(_context('你好')) is False

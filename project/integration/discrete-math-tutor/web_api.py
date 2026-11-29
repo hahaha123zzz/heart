@@ -42,13 +42,15 @@ def course_chapters():
 
 @router.get('/course/reading-map')
 def course_reading_map():
-    import json
-    from knowledge.course_config import PSYCHOLOGY,ROOT
-    return {} if PSYCHOLOGY else json.loads((ROOT/'frontend/textbook/manifest.json').read_text(encoding='utf-8'))
+    # 旧壳教材清单随旧壳一并删除；正式阅读入口走固定教材接口。
+    return {}
 
 
 @router.get('/course/session-plan')
 def current_session_plan(student_id: str, session_id: str):
+    from knowledge.legacy_retirement import enabled
+    if not enabled():
+        return {'session_plan': None, 'retired': True}
     from agents.q5_runtime import Q5Runtime, q5_enabled
     _student_id(student_id); _student_id(session_id)
     if not q5_enabled():

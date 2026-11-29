@@ -111,7 +111,7 @@ IMAGE_TOKEN_GUARD_RESERVE = 4096
 _DispatchOutcome = DispatchOutcome
 
 
-def _read_int(cfg: Any, *, key: str, default: int) -> int:
+def _read_int(cfg: Any, *, key: str, default: int | None) -> int | None:
     if isinstance(cfg, dict):
         value = cfg.get(key, default)
     else:
@@ -287,7 +287,7 @@ class AgenticLoopPipeline:
             chat_cfg.get("exploring"), key="max_tokens", default=1600
         )
         self._respond_max_tokens = _read_int(
-            chat_cfg.get("responding"), key="max_tokens", default=8000
+            chat_cfg.get("responding"), key="max_tokens", default=None
         )
         # Per-capability overrides (e.g. deep solve forwards its own round
         # budget / temperature / answer-token cap, read from the solve
@@ -380,17 +380,18 @@ class AgenticLoopPipeline:
         return max(128, self._exploring_max_tokens)
 
     @property
-    def respond_max_tokens(self) -> int:
-        return max(256, self._respond_max_tokens)
+    def respond_max_tokens(self) -> int | None:
+        # 未显式配置时不发送项目默认上限，由服务商决定。
+        return None if self._respond_max_tokens is None else max(256, self._respond_max_tokens)
 
     @property
-    def loop_max_tokens(self) -> int:
+    def loop_max_tokens(self) -> int | None:
         """Single per-round token budget for the merged loop.
 
         The loop has no separate exploring/respond split, so every round —
         including the round that writes the final answer — uses one budget.
-        It must be large enough for a full answer; the responding budget is
-        that ceiling (tool-only rounds rarely approach it).
+        ``None`` means the request carries no project default and the provider
+        decides; an explicit config value is still that ceiling.
         """
         return self.respond_max_tokens
 
@@ -1489,11 +1490,16 @@ class AgenticLoopPipeline:
         query = (context.user_message or "").strip()
         if not kbs or not query:
             return ""
+        # 宿主课程预检索开关：非 chat、问候语或未绑定课程教材时不抢先检索。
+        if context.metadata.get("heart_skip_kb_seed"):
+            return ""
         if self._capability_skips_kb_seed(context):
             return ""
         if len(kbs) > KB_SEED_MAX_KBS:
             kbs = kbs[:KB_SEED_MAX_KBS]
-        results = await asyncio.gather(*(self._seed_search_one_kb(kb, query, stream) for kb in kbs))
+        results = await asyncio.gather(
+            *(self._seed_search_one_kb(kb, query, stream, context) for kb in kbs)
+        )
         sections: list[str] = []
         sources: list[dict[str, Any]] = []
         for kb, result in zip(kbs, results, strict=False):
@@ -1525,6 +1531,7 @@ class AgenticLoopPipeline:
         kb_name: str,
         query: str,
         stream: StreamBus,
+        context: UnifiedContext | None = None,
     ) -> tuple[str, list[dict[str, Any]]] | None:
         call_id = new_call_id(f"{self.event_source}-kb-seed")
         retrieve_meta = build_trace_metadata(
@@ -1537,9 +1544,18 @@ class AgenticLoopPipeline:
             trace_group="retrieve",
             query=query,
         )
+        lookup = getattr(self, "tool_lookup", None)
+        rag_tool = lookup.get("rag") if hasattr(lookup, "get") else None
+        heart_tool = getattr(rag_tool, "_heart_course_rag", False)
+        tool_args: dict[str, Any] = {"query": query, "kb_name": kb_name, "mode": "hybrid"}
+        if heart_tool:
+            # 宿主教材工具需要本轮会话和工作区；其他 RAG 工具不接收该参数。
+            tool_args["_heart_context"] = context
+            # 整条证据在工具内按预算投影，不再按字符硬切。
+            tool_args["budget_chars"] = KB_SEED_CHARS_PER_KB
         result = await self._execute_tool_call(
             "rag",
-            {"query": query, "kb_name": kb_name, "mode": "hybrid"},
+            tool_args,
             stream=stream,
             retrieve_meta=retrieve_meta,
         )
@@ -1548,10 +1564,16 @@ class AgenticLoopPipeline:
         metadata = result.get("metadata") or {}
         if metadata.get("error_type") or metadata.get("needs_reindex"):
             return None
-        text = str(metadata.get("content") or metadata.get("answer") or "").strip()
+        text = str(
+            (result.get("result_text") if heart_tool else "")
+            or metadata.get("content")
+            or metadata.get("answer")
+            or result.get("result_text")
+            or ""
+        ).strip()
         if not text:
             return None
-        if len(text) > KB_SEED_CHARS_PER_KB:
+        if len(text) > KB_SEED_CHARS_PER_KB and not heart_tool:
             text = text[:KB_SEED_CHARS_PER_KB].rstrip() + "\n...[truncated]"
         return text, list(result.get("sources") or [])
 
@@ -1709,7 +1731,7 @@ class AgenticLoopPipeline:
     def _build_openai_client(self):
         return build_openai_client(self._client_config)
 
-    def _completion_kwargs(self, max_tokens: int) -> dict[str, Any]:
+    def _completion_kwargs(self, max_tokens: int | None) -> dict[str, Any]:
         return build_completion_kwargs(
             temperature=self._chat_temperature,
             model=self.model,

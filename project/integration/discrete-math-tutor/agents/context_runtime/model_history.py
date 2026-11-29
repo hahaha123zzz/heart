@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+import re
 from typing import Any
 
 MODEL_TURN_KEY = "model_turn"
@@ -139,7 +140,7 @@ def replay_group(
                         message.pop(key, None)
                     for call in message.get("tool_calls") or []:
                         call.pop("extra_content", None)
-            return messages
+            return _compact_tool_bodies(messages)
     messages = []
     for row in rows:
         expanded = expand_message_context(row)
@@ -151,6 +152,35 @@ def replay_group(
             if state:
                 expanded[-1]["_provider_response_state"] = state
         messages.extend(expanded)
+    return _compact_tool_bodies(messages)
+
+
+# 旧版目录工具正文可达数十万字符；回放时只保留开头，其余留给按需补读。
+HISTORY_TOOL_BODY_LIMIT = 4000
+
+
+# 旧回合的短 ID 不能进入本轮上下文：模型会复用失效编号。
+_HISTORY_CITATION = re.compile(
+    r'\[(?:S\d+(?:\s*[,，、]\s*S\d+)*)\]|\[citation:\s*S\d+(?:\s*[,，、]\s*S\d+)*\]',
+    re.IGNORECASE)
+
+
+def _compact_tool_bodies(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """历史工具正文按上限收窄；旧短 ID 从回答里移除，调用与结果仍配对。"""
+    for message in messages:
+        content = message.get("content")
+        if message.get("role") == "assistant" and isinstance(content, str):
+            message["content"] = _HISTORY_CITATION.sub('', content)
+            continue
+        if message.get("role") != "tool":
+            continue
+        if not isinstance(content, str) or len(content) <= HISTORY_TOOL_BODY_LIMIT:
+            continue
+        omitted = len(content) - HISTORY_TOOL_BODY_LIMIT
+        message["content"] = (
+            content[:HISTORY_TOOL_BODY_LIMIT].rstrip()
+            + f"\n...[历史工具正文已省略 {omitted} 字符；需要时按来源 ID 重新检索或用 read_source 补读]"
+        )
     return messages
 
 

@@ -10,6 +10,7 @@ from deeptutor.services.session.context_builder import ContextBuilder, _ContextS
 from deeptutor.services.session.model_history import (
     complete_tool_results,
     normalize_model_turn,
+    replay_group,
     replay_history,
 )
 from deeptutor.services.session.provider_response_state import redact_private_message_metadata
@@ -132,13 +133,18 @@ async def test_compaction_preserves_whole_tool_turns_and_reuses_the_old_prefix()
         llm_config=SimpleNamespace(
             model="gpt-test",
             max_tokens=512,
-            context_window=4096,
+            # Small enough that the compacted tool body still exceeds the budget.
+            context_window=600,
         ),
     )
     request = builder._summarize.call_args.kwargs["replay_request"]
+    # Replayed history is compacted (old tool bodies are narrowed), and the
+    # tool_call/tool result pair stays whole.
+    expected_old = replay_history(rows(old))
+    assert expected_old[1]["tool_calls"][0]["id"] == expected_old[2]["tool_call_id"]
     assert request["messages"] == [
         {"role": "system", "content": recent["system"]},
-        *old["messages"],
+        *expected_old,
     ]
     assert request["tools"] == recent["tools"]
     store.update_summary.assert_awaited_once_with("s", "Summary preserving the evidence", 2)
@@ -204,3 +210,28 @@ async def test_branch_replay_and_public_export_are_isolated(tmp_path):
     )
     tool_results = [m["content"] for m in built.model_history if m["role"] == "tool"]
     assert tool_results == ["A only"]
+
+def test_replayed_tool_bodies_are_compacted_without_breaking_pairing():
+    body = "目录条目" * 124_000  # 约 50 万字符的旧目录结果
+    record = turn_record(body)
+    rows_in = rows(record)
+
+    messages = replay_group(rows_in)
+
+    tool = [m for m in messages if m.get("role") == "tool"][0]
+    assert len(tool["content"]) < 5000
+    assert "历史工具正文已省略" in tool["content"]
+    assert "read_source" in tool["content"]
+    # 调用与结果仍然配对，记录本身不被回放改写。
+    assert normalize_model_turn({"version": 1, "messages": messages}) is not None
+    assert record["messages"][2]["content"] == body
+
+    short = replay_group(rows(turn_record("短结果")))
+    assert [m["content"] for m in short if m.get("role") == "tool"] == ["短结果"]
+
+def test_history_replay_removes_previous_short_ids():
+    record = turn_record()
+    record["messages"][3]["content"] = "旧答案[S1]，见[citation:S2]。"
+    messages = replay_group(rows(record))
+    answer = [m for m in messages if m.get("role") == "assistant"][-1]["content"]
+    assert "[S1]" not in answer and "[citation:" not in answer

@@ -16,7 +16,7 @@ def _check():
 
 def _source():
     return {
-        "index": 1, "rag_source_id": "r1", "chapter_id": 1, "page": 3,
+        "index": 1, "short_id": "S1", "rag_source_id": "r1", "chapter_id": 1, "page": 3,
         "section_id": 1, "document_id": "doc", "version": "a" * 64,
         "text": "自变量是研究者操纵的变量。", "quote": "自变量是研究者操纵的变量。",
         "location": {"section": "第一节", "block_start": 1, "block_end": 1},
@@ -239,10 +239,28 @@ def test_rag_tool_formats_lightrag_sources_with_citation(monkeypatch):
     monkeypatch.setattr(heart_rag, "_reader_citation", lambda source: "[教材第1章第3页](#dt-material-x)")
     result = asyncio.run(heart_rag.HeartCourseRagTool().execute(query="自变量是什么"))
 
-    assert "已核验原文" in result.content
-    assert "[教材第1章第3页](#dt-material-x)" in result.content
+    assert "[S1]" in result.content
+    assert "自变量是研究者操纵的变量。" in result.content
+    assert "[教材第1章第3页](#dt-material-x)" not in result.content
     assert result.metadata["mode"] == "naive"
     assert result.sources[0]["reader_citation"] == "[教材第1章第3页](#dt-material-x)"
+    assert result.sources[0]["short_id"] == "S1"
+
+
+def test_evidence_projection_keeps_whole_items_within_budget():
+    long_text = "自变量" * 200
+    sources = [
+        {"index": 1, "short_id": "S1", "chapter_id": 1, "page": 3,
+         "location": {"section": "第一节"}, "rag_source_id": "r1", "text": "A" * 300},
+        {"index": 2, "short_id": "S2", "chapter_id": 2, "page": 9,
+         "location": {"section": "第二节"}, "rag_source_id": "r2", "text": "B" * 300},
+    ]
+    content = provider.source_content(sources, budget_chars=600)
+
+    assert "[S1]" in content and "A" * 300 in content
+    assert "B" * 300 not in content
+    assert "read_source 读取 S2" in content
+    assert "[S2] 第2章，第9页" in content
 
 
 def test_rag_tool_does_not_resend_passages_on_turn_cache_hit(monkeypatch):
@@ -259,6 +277,26 @@ def test_rag_tool_does_not_resend_passages_on_turn_cache_hit(monkeypatch):
     assert "已核验原文" not in result.content
 
 
+def test_rag_tool_does_not_advertise_unlinked_mixed_evidence(monkeypatch):
+    from integrations.deeptutor import heart_rag
+
+    unlinked = {**_source(), "index": 2, "short_id": "S2", "rag_source_id": "r2",
+                "text": "第二条未通过核验的原文。"}
+
+    async def found(*args, **kwargs):
+        return {"sources": [_source(), unlinked], "backend": "lightrag", "mode": "naive"}
+
+    monkeypatch.setattr(provider, "search_course", found)
+    monkeypatch.setattr(heart_rag, "_reader_citation",
+                        lambda source: "[教材第1章第3页](#dt-material-x)"
+                        if source["index"] == 1 else "")
+    result = asyncio.run(heart_rag.HeartCourseRagTool().execute(query="自变量是什么"))
+
+    assert "[S1]" in result.content
+    assert "[S2]" not in result.content
+    assert "1 条原文未通过" in result.content
+
+
 def test_rag_tool_refuses_when_no_source_can_be_linked(monkeypatch):
     from integrations.deeptutor import heart_rag
 
@@ -273,7 +311,28 @@ def test_rag_tool_refuses_when_no_source_can_be_linked(monkeypatch):
     assert "不提供引用" in result.content
 
 
-def test_rag_tool_caps_one_supplement_per_turn(monkeypatch):
+def test_rag_tool_answers_named_figure_without_retrieval_hits(monkeypatch):
+    from integrations.deeptutor import heart_rag
+
+    async def empty(*args, **kwargs):
+        return {"sources": [], "backend": "lightrag", "mode": "naive"}
+
+    class Figure:
+        id = "image-02-0001"
+        label = "图2-1"
+        caption = "图2-1"
+        context = "一个七年级学生焦虑程度的条形图"
+
+    monkeypatch.setattr(provider, "search_course", empty)
+    monkeypatch.setattr("knowledge.figures.retrieve_figures", lambda *a, **k: [Figure()])
+    result = asyncio.run(heart_rag.HeartCourseRagTool().execute(query="图2-1 是什么图，直接给我看原图"))
+
+    assert result.success is not False
+    assert "![图2-1](media:image-02-0001)" in result.content
+    assert "教材说明：一个七年级学生焦虑程度的条形图" in result.content
+
+
+def test_rag_tool_allows_more_than_two_searches_per_turn(monkeypatch):
     from integrations.deeptutor import heart_rag
 
     calls = []
@@ -290,9 +349,23 @@ def test_rag_tool_caps_one_supplement_per_turn(monkeypatch):
     asyncio.run(tool.execute(query="那暂时性被试自变量呢", _heart_context=context))
     third = asyncio.run(tool.execute(query="再查一次", _heart_context=context))
 
-    assert len(calls) == 2
-    assert "两批上限" in third.content
-    assert third.sources == []
+    assert len(calls) == 3
+    assert third.success is True
+    assert len(third.sources) == 1
+
+
+def test_rag_tool_records_retrieval_stage_timings(monkeypatch):
+    from integrations.deeptutor import heart_rag
+
+    async def found(*args, **kwargs):
+        return {"sources": [_source()], "backend": "lightrag", "mode": "naive",
+                "usage": {"stages": [{"stage": "host.backend", "seconds": 3.2}]}}
+
+    monkeypatch.setattr(provider, "search_course", found)
+    monkeypatch.setattr(heart_rag, "_reader_citation", lambda source: "[教材第1章第3页](#dt-material-x)")
+    result = asyncio.run(heart_rag.HeartCourseRagTool().execute(query="自变量是什么"))
+
+    assert result.metadata["usage"]["stages"][0]["seconds"] == 3.2
 
 
 def test_rag_tool_keeps_local_index_only_when_no_native_scope(monkeypatch):
@@ -307,7 +380,8 @@ def test_rag_tool_keeps_local_index_only_when_no_native_scope(monkeypatch):
     result = asyncio.run(heart_rag.HeartCourseRagTool().execute(query="自变量是什么"))
 
     assert result.success is True
-    assert "[教材第1章第3页](#dt-material-x)" in result.content
+    assert "[S1]" in result.content
+    assert result.sources[0]["reader_citation"] == "[教材第1章第3页](#dt-material-x)"
 
 
 def _endpoint(monkeypatch, backend):
@@ -437,6 +511,29 @@ def test_native_course_search_filters_unassigned_versions(monkeypatch):
     result = asyncio.run(api.course_search_native(_native_endpoint_payload(), None))
 
     assert [source["version"] for source in result["sources"]] == ["a" * 64]
+
+
+def test_native_course_search_returns_empty_instead_of_denying(monkeypatch):
+    """检索没有命中不是越权：授权范围正常时返回空结果，不能报 403。"""
+    from integrations.deeptutor import course_search_api as api
+
+    class Backend:
+        async def search(self, query, **kwargs):
+            return {"provider": "lightrag", "sdk": "1.5.7", "status": "no_evidence",
+                    "mode": kwargs["mode"], "sources": [],
+                    "usage": {}, "trace": [], "source_binding": {}}
+
+    _endpoint(monkeypatch, Backend())
+
+    async def scope(payload):
+        return ({"a" * 16},
+                {"preferences": {"workspace_id": payload.workspace_id}},
+                {"id": "turn-1"})
+
+    monkeypatch.setattr(api, "_native_scope", scope)
+    result = asyncio.run(api.course_search_native(_native_endpoint_payload(), None))
+
+    assert result["sources"] == []
 
 
 def test_native_course_search_rejects_expired_turn_and_unauthorized_material(monkeypatch):

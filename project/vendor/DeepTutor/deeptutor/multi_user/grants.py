@@ -19,7 +19,13 @@ from .paths import SYSTEM_ROOT, ensure_system_dirs
 
 GRANTS_DIR = SYSTEM_ROOT / "grants"
 
-LEARNING_CAPABILITIES = {"chat", "ask_questions", "immersive_reading", "mastery_path"}
+LEARNING_CAPABILITIES = {
+    "chat",
+    "ask_questions",
+    "immersive_reading",
+    "mastery_path",
+    "visualize",
+}
 LEARNING_AGE_BANDS = {"6-8", "9-12", "13-15"}
 LEARNING_PERSONAS = {"teacher"}
 LEARNING_SURFACES = {"books", "chat", "reading"}
@@ -201,7 +207,7 @@ def learner_grant(user_id: str) -> dict[str, Any]:
             "learning_policy": {
                 "age_band": "9-12",
                 "locked_persona": "teacher",
-                "allowed_capabilities": ["chat", "immersive_reading"],
+                "allowed_capabilities": ["chat", "visualize", "immersive_reading"],
                 "default_capability": "immersive_reading",
                 "allowed_surfaces": ["chat", "reading"],
                 "reading": {

@@ -46,7 +46,7 @@ class NativeToolPolicyTests(unittest.IsolatedAsyncioTestCase):
             _is_partner_turn=lambda ctx:False, _coexisting_rag_kbs=lambda ctx:['course'],
             _mastery_nav_available=lambda ctx:False, _capability_owned_tools=lambda ctx:(),
             _exclusive_capability_active=lambda ctx:False)
-        context=UnifiedContext()
+        context=UnifiedContext(user_message='自变量是什么')
         with teaching_tool_scope(), patch.object(module,'compose_enabled_tools',return_value=['rag']), patch.multiple(module,
                 user_has_memory=lambda:False,user_has_notebooks=lambda:False,
                 user_has_question_bank=lambda:False,partner_can_record_questions=lambda:False):
@@ -66,11 +66,12 @@ class NativeToolPolicyTests(unittest.IsolatedAsyncioTestCase):
             _is_partner_turn=lambda ctx:False, _coexisting_rag_kbs=lambda ctx:[],
             _mastery_nav_available=lambda ctx:False, _capability_owned_tools=lambda ctx:(),
             _exclusive_capability_active=lambda ctx:False)
-        context=UnifiedContext()
+        context=UnifiedContext(user_message='自变量是什么')
         with teaching_tool_scope(), patch.multiple(module,user_has_memory=lambda:False,
                 user_has_notebooks=lambda:False,user_has_question_bank=lambda:False,partner_can_record_questions=lambda:False):
             names=module.AgenticLoopPipeline._compose_enabled_tools(pipeline,context)
-            self.assertTrue({'rag','kb_files','read_source'} <= set(names))
+            self.assertTrue({'rag','read_source'} <= set(names))
+            self.assertNotIn('kb_files',names)
             context.allowed_builtin_tools=['workspace_list']
             names=module.AgenticLoopPipeline._compose_enabled_tools(pipeline,context)
             self.assertFalse({'rag','kb_files','read_source'} & set(names))
@@ -79,6 +80,65 @@ class NativeToolPolicyTests(unittest.IsolatedAsyncioTestCase):
             names=module.AgenticLoopPipeline._compose_enabled_tools(pipeline,context)
             self.assertNotIn('rag',names)
             self.assertNotIn('kb_files',names)
+
+    async def test_textbook_tools_follow_the_question_scene(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from deeptutor.core.context import UnifiedContext
+        from deeptutor.agents.loop import pipeline as module
+        registry=ToolRegistry();registry.load_builtins()
+        pipeline=SimpleNamespace(tool_lookup=registry,
+            _is_partner_turn=lambda ctx:False, _coexisting_rag_kbs=lambda ctx:[],
+            _mastery_nav_available=lambda ctx:False, _capability_owned_tools=lambda ctx:(),
+            _exclusive_capability_active=lambda ctx:False)
+        def mounted(context):
+            return set(module.AgenticLoopPipeline._compose_enabled_tools(pipeline,context))
+        with teaching_tool_scope(), patch.multiple(module,user_has_memory=lambda:False,
+                user_has_notebooks=lambda:False,user_has_question_bank=lambda:False,partner_can_record_questions=lambda:False):
+            concept=mounted(UnifiedContext(user_message='自变量是什么'))
+            self.assertTrue({'rag','read_source'} <= concept)
+            self.assertNotIn('kb_files',concept)
+            catalog=mounted(UnifiedContext(user_message='教材目录'))
+            self.assertIn('kb_files',catalog)
+            self.assertFalse({'rag','read_source'} & catalog)
+            greeting=mounted(UnifiedContext(user_message='你好'))
+            self.assertFalse({'rag','kb_files','read_source'} & greeting)
+            mixed=mounted(UnifiedContext(user_message='教材目录里解释一下自变量'))
+            self.assertTrue({'rag','kb_files','read_source'} <= mixed)
+            locate=mounted(UnifiedContext(user_message='教材目录里自变量在哪一章'))
+            self.assertTrue({'rag','kb_files','read_source'} <= locate)
+            courtesy=mounted(UnifiedContext(user_message='谢谢'))
+            self.assertFalse({'rag','kb_files','read_source'} & courtesy)
+            reading=mounted(UnifiedContext(user_message='你好',
+                metadata={'reading_viewport':{'locator':1}}))
+            self.assertTrue({'rag','kb_files','read_source'} <= reading)
+
+    async def test_chat_seed_flag_and_citation_offset_follow_turn_scope(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from deeptutor.core.context import UnifiedContext
+        from deeptutor.agents.loop import pipeline as module
+        from integrations.deeptutor.course_rag_provider import canonical_kb_name
+        registry=ToolRegistry();registry.load_builtins()
+        pipeline=SimpleNamespace(tool_lookup=registry,
+            _is_partner_turn=lambda ctx:False, _coexisting_rag_kbs=lambda ctx:[],
+            _mastery_nav_available=lambda ctx:False, _capability_owned_tools=lambda ctx:(),
+            _exclusive_capability_active=lambda ctx:False)
+        def context(message,capability='chat'):
+            return UnifiedContext(user_message=message,active_capability=capability,
+                                  knowledge_bases=[canonical_kb_name()])
+        with teaching_tool_scope(citation_offset=2), patch.multiple(module,user_has_memory=lambda:False,
+                user_has_notebooks=lambda:False,user_has_question_bank=lambda:False,partner_can_record_questions=lambda:False):
+            course=context('自变量是什么')
+            module.AgenticLoopPipeline._compose_enabled_tools(pipeline,course)
+            self.assertFalse(course.metadata['heart_skip_kb_seed'])
+            self.assertEqual(course.metadata['_heart_citation_offset'],2)
+            greeting=context('你好')
+            module.AgenticLoopPipeline._compose_enabled_tools(pipeline,greeting)
+            self.assertTrue(greeting.metadata['heart_skip_kb_seed'])
+            research=context('自变量是什么','deep_research')
+            module.AgenticLoopPipeline._compose_enabled_tools(pipeline,research)
+            self.assertTrue(research.metadata['heart_skip_kb_seed'])
 
     async def test_preloaded_deferred_tools_cannot_escape_scope(self):
         from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolResult
@@ -120,6 +180,12 @@ class CourseSourceReadTests(unittest.IsolatedAsyncioTestCase):
         loaded=await ReadSourceTool().execute(source_id=source_id,source_index=context.metadata['source_index'])
         self.assertTrue(loaded.success)
         self.assertIn(text,loaded.content)
+        short=next(iter(context.metadata['_heart_short_index']))
+        self.assertIn(f'[{short}]',result.content)
+        loaded_short=await ReadSourceTool().execute(source_id=short,
+            source_index={**context.metadata['source_index'],**context.metadata['_heart_short_index']})
+        self.assertTrue(loaded_short.success)
+        self.assertIn(text,loaded_short.content)
         other=UnifiedContext()
         rejected=await ReadSourceTool().execute(source_id=source_id,source_index=other.metadata.get('source_index'))
         self.assertFalse(rejected.success)
