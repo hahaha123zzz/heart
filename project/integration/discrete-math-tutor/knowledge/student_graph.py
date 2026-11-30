@@ -11,7 +11,7 @@ from integrations.deeptutor.assessment_intake import confirmed_catalog, RULE_VER
 from integrations.deeptutor.learning_projection import chapter_progress
 
 ROOT = Path(__file__).parent
-RELEASE = ROOT / 'graph_release.json'
+RELEASE = Path(os.getenv('HEART_GRAPH_RELEASE_PATH', str(ROOT / 'graph_release.json')))
 MAPPINGS = ROOT / 'graph_mappings.json'
 COURSE = 'experimental-psychology-3'
 MAX_NODES = 200

@@ -1,0 +1,13 @@
+import { experienceRequest } from "./api";
+export type PracticeItem = { id:string; native_question_id:number; content_workspace_id:string; question:string; question_type:string; options:Record<string,string>; knowledge_id:string; material_id:string; material_title:string; correct_answer?:string; explanation?:string; key_verified?:boolean };
+export type SetResult = {question_id:string;answer:string;correct:boolean|null;confirmed:boolean;status:string;notice:string};
+export type PracticeSet = {id:string;course_id:string;mode:"practice"|"test";status:"active"|"completed";questions:PracticeItem[];answers:Record<string,string>;results:SetResult[];revision:number;created_at:number;completed_at:number|null;active_seconds:number|null;summary:{questions:number;answered:number;confirmed_count:number;correct_count:number;pending_count:number;accuracy:number|null}};
+export type Mistake = {question:PracticeItem;history:(SetResult&{session_id:string;created_at:number})[];wrong_count:number;status:string};
+const json=(body:unknown,method="POST")=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+export const getBank = (knowledgeId="",offset=0)=>experienceRequest<{items:PracticeItem[];total:number;next_offset:number|null}>(`/practice/questions?limit=30&offset=${offset}&knowledge_id=${encodeURIComponent(knowledgeId)}`);
+export const getSets=()=>experienceRequest<{items:PracticeSet[];total:number;next_offset:number|null}>("/practice/sessions");
+export const getMistakes=(knowledgeId="",offset=0)=>experienceRequest<{items:Mistake[];total:number;next_offset:number|null}>(`/practice/mistakes?knowledge_id=${encodeURIComponent(knowledgeId)}&offset=${offset}`);
+export const createSet=(questionIds:string[],mode:"practice"|"test",requestId=crypto.randomUUID())=>experienceRequest<PracticeSet>("/practice/sessions",json({question_ids:questionIds,mode,request_id:requestId}));
+export const getSet=(id:string)=>experienceRequest<PracticeSet>(`/practice/sessions/${encodeURIComponent(id)}`);
+export const draftSet=(id:string,revision:number,answers:Record<string,string>)=>experienceRequest<PracticeSet>(`/practice/sessions/${encodeURIComponent(id)}/draft`,json({revision,answers},"PUT"));
+export const submitSet=(id:string,revision:number,answers:Record<string,string>,requestId:string)=>experienceRequest<PracticeSet>(`/practice/sessions/${encodeURIComponent(id)}/submit`,json({revision,answers,request_id:requestId}));

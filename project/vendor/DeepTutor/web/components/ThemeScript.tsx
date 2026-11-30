@@ -1,11 +1,26 @@
-/** 在首次绘制时应用已确认的白灰主题，覆盖旧浏览器偏好。 */
+/** Apply the saved appearance before the first paint, including system changes. */
 export default function ThemeScript() {
   return (
     <script
       dangerouslySetInnerHTML={{ __html: `
-        document.documentElement.classList.remove('dark', 'theme-glass');
-        document.documentElement.classList.add('theme-snow');
-        try { localStorage.setItem('deeptutor-theme', 'snow'); } catch {}
+        (() => {
+          const media = window.matchMedia('(prefers-color-scheme: dark)');
+          const apply = () => {
+            let theme = 'snow';
+            try {
+              theme = localStorage.getItem('zhixue-theme-mode') === 'system'
+                ? (media.matches ? 'dark' : 'snow')
+                : (localStorage.getItem('deeptutor-theme') || 'snow');
+            } catch {}
+            document.documentElement.classList.remove('dark', 'theme-glass', 'theme-snow');
+            document.documentElement.classList.add(theme === 'dark' ? 'dark' : theme === 'glass' ? 'theme-glass' : 'theme-snow');
+          };
+          apply();
+          try { document.documentElement.dataset.accent = ['blue','green','purple','orange','pink'].includes(localStorage.getItem('yijing:accent')) ? localStorage.getItem('yijing:accent') : 'blue'; } catch { document.documentElement.dataset.accent = 'blue'; }
+          media.addEventListener('change', () => {
+            try { if (localStorage.getItem('zhixue-theme-mode') === 'system') apply(); } catch {}
+          });
+        })();
       ` }}
       suppressHydrationWarning
     />

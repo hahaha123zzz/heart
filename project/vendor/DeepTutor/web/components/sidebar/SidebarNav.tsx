@@ -14,7 +14,7 @@ import { browserStorage } from "@/shared/storage";
  * rail keeps its own way to reach the folded ones.
  */
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Fragment,
@@ -28,8 +28,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
   ChevronDown,
   Lock,
   MoreHorizontal,
@@ -53,7 +51,6 @@ import {
   readNavLayout,
   reorderNavSection,
   resolveNavLayout,
-  setNavCollapsed,
   writeNavLayout,
   type SidebarNavLayout,
 } from "@/lib/sidebar-layout";
@@ -120,7 +117,7 @@ export function SidebarNav({
     [learningPolicy],
   );
   const resolved = useMemo(
-    () => resolveNavLayout(moduleHrefs, layout, DEFAULT_COLLAPSED_NAV),
+    () => resolveNavLayout(moduleHrefs, layout ? { ...layout, collapsed: [] } : null, DEFAULT_COLLAPSED_NAV),
     [layout, moduleHrefs],
   );
   /** Always edit the resolved order: the stored one may still be empty. */
@@ -217,6 +214,7 @@ export function SidebarNav({
             onHomeClick={onHomeClick}
           />
         ))}
+        {!resolved.collapsed.length && <button type="button" disabled aria-label="更多" className="grid size-9 place-items-center text-muted-foreground/50"><MoreHorizontal size={18} /></button>}
         {resolved.collapsed.length > 0 ? (
           <Tooltip label={t("More")} side="right">
             <button
@@ -380,6 +378,7 @@ export function SidebarNav({
             }`}
           >
             {body}
+            <NavigationPending />
           </Link>
         )}
         <button
@@ -410,6 +409,7 @@ export function SidebarNav({
         ))}
       </div>
 
+      {!resolved.collapsed.length && <button type="button" disabled className="mt-1 flex min-h-8 w-full items-center gap-2 px-2.5 text-left text-xs text-muted-foreground/55"><MoreHorizontal size={15} />更多</button>}
       {resolved.collapsed.length > 0 ? (
         <div className="mt-1">
           {/* A group heading, not a ninth feature: it sits a step down from the
@@ -491,34 +491,13 @@ export function SidebarNav({
               label={t("Arrange sidebar")}
             >
               <MenuRow
-                icon={menu.folded ? ArrowUpFromLine : ArrowDownToLine}
-                label={menu.folded ? t("Move out of More") : t("Move to More")}
+                icon={RotateCcw}
+                label={t("Reset sidebar order")}
                 onClick={() => {
-                  applyLayout(
-                    setNavCollapsed(editable, menu.href, !menu.folded),
-                  );
-                  // Folding something shows where it went; unfolding leaves the
-                  // group open so the next one is one click away.
-                  showMore(true);
+                  applyLayout({ order: [...PRIMARY_NAV_HREFS], collapsed: [] });
                   closeMenus();
                 }}
               />
-              {resolved.customized ? (
-                <>
-                  <div className="my-1 border-t border-border/70" />
-                  <MenuRow
-                    icon={RotateCcw}
-                    label={t("Reset sidebar order")}
-                    onClick={() => {
-                      applyLayout({
-                        order: [...PRIMARY_NAV_HREFS],
-                        collapsed: [...DEFAULT_COLLAPSED_NAV],
-                      });
-                      closeMenus();
-                    }}
-                  />
-                </>
-              ) : null}
             </FloatingPanel>,
             document.body,
           )
@@ -599,6 +578,7 @@ export function SidebarHome({
           }`}
         >
           {content}
+          <NavigationPending />
         </Link>
       )}
     </div>
@@ -662,6 +642,7 @@ function RailRow({
         }`}
       >
         <Icon size={18} strokeWidth={active ? 2 : 1.6} />
+        <NavigationPending compact />
       </Link>
     </Tooltip>
   );
@@ -717,4 +698,11 @@ function MenuRow({
       <span className="min-w-0 flex-1 truncate">{label}</span>
     </button>
   );
+}
+
+export function NavigationPending({ compact = false }: { compact?: boolean }) {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return compact ? <span role="status" aria-label="正在打开" className="absolute right-0.5 top-0.5 size-2 animate-pulse rounded-full bg-primary" />
+    : <span role="status" className="ml-auto whitespace-nowrap text-[10px] text-primary">正在打开…</span>;
 }

@@ -148,8 +148,7 @@ export default function WorkspaceSidebar() {
   // outright that background conversations are meant to keep going.
   const handleNewChat = useCallback(() => {
     newSession({ workspaceId: null });
-    navigateTask("/chat", router.push);
-  }, [newSession, router]);
+  }, [newSession]);
 
   // A study conversation opens on its own path, not in the main chat: the
   // outline, the waypoint header and the tutor's own composer are the context

@@ -203,6 +203,19 @@ def record_completed_teaching(execution, context):
 
 
 async def completed_turn(execution, context, events, user_message_id):
+    # Classification is additive and runs after durable persistence, outside
+    # generation/first-token latency. Its queued record survives a restart.
+    try:
+        from integrations.deeptutor.yijing_store import current_store
+        from integrations.deeptutor.yijing_api import process_jobs
+        store = current_store()
+        if user_message_id and store.course_for(execution.session_id):
+            await asyncio.to_thread(store.enqueue, execution.session_id)
+            task = asyncio.create_task(process_jobs())
+            _classification_tasks.add(task)
+            task.add_done_callback(_classification_done)
+    except Exception:
+        logging.getLogger(__name__).warning("Question classification enqueue deferred", exc_info=True)
     from integrations.deeptutor.student_memory import record_chat_difficulty
     try:
         await asyncio.to_thread(record_chat_difficulty, execution, context, user_message_id)
@@ -218,3 +231,12 @@ async def completed_turn(execution, context, events, user_message_id):
     if candidate:
         await asyncio.to_thread(record_displayed_references, candidate[3], context, events)
         await asyncio.to_thread(jobs.enqueue, *candidate, RULE_VERSION)
+
+
+_classification_tasks = set()
+
+
+def _classification_done(task):
+    _classification_tasks.discard(task)
+    if not task.cancelled() and task.exception():
+        logging.getLogger(__name__).warning("Question classification will retry on next visit")

@@ -11,6 +11,7 @@ vi.mock("@/features/settings/store", () => ({
   ModelCatalogProvider: ({ children }: { children: React.ReactNode }) => children,
   SettingsDraftProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
+vi.mock("@/components/sidebar/UtilitySidebar", () => ({ default: () => null }));
 vi.mock("@/components/settings/SettingsMain", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/components/settings/SettingsTourOverlay", () => ({ SettingsTourOverlay: () => null }));
 beforeEach(() => { state.resolved = true; state.hideAdminOnly = true; state.path = "/settings/model"; state.mountAdmin.mockClear(); });

@@ -213,6 +213,7 @@ function readStoredKeys() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/chat");
   localStorage.clear();
   sessionStorage.clear();
   resetReadingTurnState();
@@ -222,7 +223,10 @@ beforeEach(() => {
   fixture.close = undefined;
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+  vi.restoreAllMocks();
+});
 
 it("tracks attachment-only submissions with a stable identity for resend", async () => {
   fixture.connected = true;
@@ -566,6 +570,8 @@ it("retries a failed draft with its original settings after live settings change
     render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
     fireEvent.click(screen.getByText("Send"));
     await act(async () => { await vi.advanceTimersByTimeAsync(GIVE_UP_MS); });
+    const original = readFailedSubmission("draft:general")?.requestSnapshot as { language: string };
+    expect(original.language).toBeTruthy();
     fireEvent.click(screen.getByText("Change live settings"));
     fixture.connected = true;
     await act(async () => { fireEvent.click(screen.getByText("Resend")); });
@@ -573,7 +579,7 @@ it("retries a failed draft with its original settings after live settings change
       type: "start_turn", content: "Hello offline", capability: null,
       workspace_mode: "", workspace_id: null, course_id: null,
       mastery_path_id: null, mastery_session_mode: null, persona: "",
-      llm_selection: null, language: "en", reading_workspace_id: null,
+      llm_selection: null, language: original.language, reading_workspace_id: null,
       reading_material_id: null, timed_media_id: null,
     });
     expect(fixture.sent.at(-1)).not.toHaveProperty("reply_language_override");
@@ -653,6 +659,24 @@ it("hydrates an already selected empty draft after the chat page's child effect"
   ]);
   expect(screen.getByTestId("capability").textContent).toBe("deep_research");
   expect(screen.getByTestId("lastTurnFailed").textContent).toBe("true");
+});
+
+it("keeps failed submissions out of the dashboard while preserving chat recovery", () => {
+  window.history.replaceState(null, "", "/");
+  storeFailedSubmission("draft:general", {
+    content: "First message offline",
+    requestSnapshot: { content: "First message offline" },
+  });
+  const dashboard = render(
+    <ChatStateAdapterProvider><BootstrapDraft /><Harness /></ChatStateAdapterProvider>,
+  );
+  expect(readMessages()).toEqual([]);
+  expect(readFailedSubmissions("draft:general")).toHaveLength(1);
+  dashboard.unmount();
+
+  window.history.replaceState(null, "", "/chat");
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  expect(readMessages().at(-1)?.content).toBe("First message offline");
 });
 
 it("restores the failed draft when /chat remounts under the same provider", () => {

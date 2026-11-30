@@ -2420,8 +2420,7 @@ async def get_usage_statistics(
     from datetime import datetime
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-    from deeptutor.services.session import get_session_store
-    from deeptutor.services.session.usage_statistics import aggregate_usage
+    from deeptutor.services.session.usage_statistics import aggregate_usage, collect_account_usage
 
     try:
         zone = ZoneInfo(timezone)
@@ -2429,25 +2428,5 @@ async def get_usage_statistics(
         raise HTTPException(status_code=400, detail="Invalid timezone") from exc
     start = datetime(year, 1, 1, tzinfo=zone).timestamp()
     end = datetime(year + 1, 1, 1, tzinfo=zone).timestamp()
-    from deeptutor.services.workspace import get_content_workspace_service
-    from deeptutor.services.workspace.activity import data_activity
-    from deeptutor.services.workspace.context import workspace_context
-    from deeptutor.services.workspace.models import WorkspaceError
-
-    records = []
-    with data_activity():
-        workspace_ids = [""] + [
-            row["workspace_id"]
-            for row in get_content_workspace_service()._catalog()
-            if row.get("kind") == "workspace"
-        ]
-        for workspace_id in workspace_ids:
-            try:
-                with workspace_context(workspace_id):
-                    records.extend(await get_session_store().usage_records(start, end))
-            except WorkspaceError:
-                continue
-    from deeptutor.services.llm.usage_ledger import combined_usage_records
-
-    combined = await asyncio.to_thread(combined_usage_records, records, start, end)
+    combined = await collect_account_usage(start, end)
     return await asyncio.to_thread(aggregate_usage, combined, year=year, timezone=timezone)

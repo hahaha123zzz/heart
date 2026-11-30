@@ -1,0 +1,159 @@
+.workspace {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+}
+
+.reader { min-width: 0; min-height: 0; overflow: hidden; }
+.control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.launch { position: absolute; z-index: 3; top: 9px; right: 12px; color: var(--primary); }
+.control:hover, .launch[aria-expanded="true"] { border-color: var(--primary); }
+.control:disabled { opacity: .55; cursor: wait; }
+
+.pet {
+  position: absolute;
+  z-index: 6;
+  right: 16px;
+  bottom: 8px;
+  width: 240px;
+  aspect-ratio: 1;
+  border-radius: 22px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.pet:active { cursor: grabbing; }
+.pet:focus-visible { outline: 2px solid var(--primary); }
+.sprite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url("/yijing-reading-pet.png") 0 50% / 300% 100% no-repeat;
+  filter: drop-shadow(0 3px 5px #1d243640);
+}
+.pet[data-pose="reading"] .sprite { background-position: 50% 50%; animation: read 1.8s ease-in-out infinite; }
+.pet[data-pose="answer"] .sprite { background-position: 100% 50%; }
+@keyframes read { 50% { transform: rotate(-3deg) translateY(-2px); } }
+
+.popover, .chat {
+  position: absolute;
+  z-index: 5;
+  right: 20px;
+  bottom: 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 10px 36px #11182730;
+  color: var(--foreground);
+}
+.workspace[data-side="left"] .pet, .workspace[data-side="left"] .popover {
+  left: 16px;
+  right: auto;
+}
+.popover { z-index: 7; bottom: min(246px, 36dvh); padding: 7px; width: max-content; max-width: calc(100% - 32px); max-height: calc(100% - min(246px, 36dvh) - 12px); overflow: auto; }
+.popover > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+.popover button:hover, .panelHeader button:hover { background: var(--muted); }
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--border);
+}
+.panelHeader strong { font-size: 15px; }
+.panelHeader p { color: var(--muted-foreground); font-size: 11px; margin-top: 3px; }
+.panelHeader button { padding: 6px; border-radius: 7px; }
+.chatActions { display: flex; gap: 3px; }
+.chat {
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100% - 32px));
+  height: min(70dvh, calc(100% - 84px));
+  min-height: 0;
+}
+.chat[hidden] { display: none; }
+@container (min-width: 780px) {
+  .workspace[data-chat]:not([data-split]) .pet { right: 518px; left: auto; }
+  .workspace[data-chat]:not([data-split]) .popover { right: 540px; left: auto; }
+}
+@container (max-width: 779px) {
+  .workspace[data-chat]:not([data-split]) .pet { left: 12px; right: auto; }
+  .workspace[data-chat]:not([data-split]) .popover { left: 12px; right: auto; }
+}
+@container (min-width: 640px) and (max-width: 779px) {
+  .workspace[data-chat]:not([data-split]) .pet { width: min(165px, calc(100cqw - 540px)); }
+}
+.split { display: none; }
+.usage { width: min(290px, 76vw); padding: 10px; display: grid; gap: 12px; }
+.usage dt { color: var(--muted-foreground); font-size: 12px; }
+.usage dd { margin: 4px 0; font-size: 22px; font-weight: 650; }
+.usage dl > div + div { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+.usage small, .usage details { color: var(--muted-foreground); font-size: 12px; }
+.usage details p { padding-top: 6px; }
+
+@media (min-width: 1200px) {
+  .split { display: inline-flex; }
+  .workspace[data-split] { grid-template-columns: minmax(0, 1fr) minmax(380px, 36%); padding-top: 0; }
+  .workspace[data-split] .chat {
+    position: relative;
+    z-index: 2;
+    inset: auto;
+    grid-column: 2;
+    grid-row: 1;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+    width: 100%;
+    height: 100%;
+    box-shadow: none;
+  }
+  .workspace[data-split] .pet { right: calc(36% + 14px); left: auto; }
+  .workspace[data-split] .launch { right: calc(36% + 12px); }
+}
+
+@media (max-width: 639px) {
+  .pet { width: 96px; right: 16px; bottom: 10px; }
+  .popover { bottom: 100px; right: 12px; max-height: calc(100% - 112px); }
+  .chat {
+    inset: auto 0 0;
+    width: 100%;
+    height: min(83dvh, calc(100% - 50px));
+    border-radius: 16px 16px 0 0;
+    z-index: 10;
+  }
+  .workspace[data-chat] .pet { z-index: 11; bottom: min(83dvh, calc(100% - 50px)); }
+  .workspace[data-chat] .popover { z-index: 12; bottom: auto; top: 48px; max-height: calc(100% - 60px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet[data-pose="reading"] .sprite { animation: none; }
+}

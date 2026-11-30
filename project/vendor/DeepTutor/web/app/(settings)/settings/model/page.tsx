@@ -1,12 +1,9 @@
 "use client";
 
-import StudentAccountSettings from "@/features/heart/StudentAccountSettings";
 import { apiFetch } from "@/lib/api";
 
 import { useEffect, useState } from "react";
-import StudentMemorySettings from "@/features/heart/StudentMemorySettings";
 import StudentModelCapabilities from "@/features/heart/StudentModelCapabilities";
-import { StudentEvaluationSettings } from "@/features/heart/StudentAssessments";
 
 interface ModelState {
   configured: boolean;
@@ -140,9 +137,6 @@ export default function StudentModelPage() {
       </form>
 
       {loaded && state.configured && state.credential_version && <StudentModelCapabilities version={state.credential_version} onConfigurationChanged={() => { setStatus("配置已更新，正在重新读取。"); setReload(value => value + 1); }} />}
-      <StudentEvaluationSettings />
-      <StudentMemorySettings />
-      <StudentAccountSettings />
 
       <p className="mt-6 text-xs text-[var(--muted-foreground)]">
         图片题需要支持图像输入的模型；不支持时请换模型。Key 只保存密文，读取接口只返回末四位。

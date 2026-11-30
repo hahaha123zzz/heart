@@ -8,6 +8,7 @@ import { useCapabilityAccess } from "./CapabilityAccessContext";
 import { capabilityForPath } from "@/lib/capability-routes";
 
 import { RequireCapability } from "./RequireCapability";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 /**
  * Route-level gate: derives the required model capability from the current
@@ -22,7 +23,10 @@ export default function CapabilityGate({
   const pathname = usePathname() ?? "";
   const { isLearningAccount } = useCapabilityAccess();
   const isReading = pathname === READING_HOME || pathname.startsWith(`${READING_HOME}/`);
-  const capability = isLearningAccount && isReading ? null : capabilityForPath(pathname);
+  const { learningPolicy } = useAuthStatus();
+  const isChat = pathname === "/chat" || /^\/chat\/[^/]+$/.test(pathname);
+  const canOpenChat = isChat && learningPolicy?.allowedSurfaces.includes("chat");
+  const capability = isLearningAccount && (isReading || canOpenChat) ? null : capabilityForPath(pathname);
   return (
     <RequireCapability capability={capability}>{children}</RequireCapability>
   );

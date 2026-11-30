@@ -1,7 +1,9 @@
-import { LEARNING_HUB } from '@/lib/learning-routes'
 import {
-  GraduationCap,
-  House,
+  Plus,
+  BookOpen,
+  ClipboardCheck,
+  Network,
+  ChartNoAxesCombined,
   Settings,
   type LucideIcon,
 } from 'lucide-react'
@@ -35,18 +37,22 @@ export interface NavEntry {
 export const PRIMARY_NAV: NavEntry[] = [
   {
     href: '/chat',
-    label: '对话',
-    icon: House,
+    label: '新建对话',
+    icon: Plus,
     tooltipKey: 'Home tooltip',
-    requires: 'llm',
     surfaces: ['chat'],
   },
   {
-    href: LEARNING_HUB,
-    label: '我的学习',
-    icon: GraduationCap,
-    tooltipKey: 'One tutor, your own way to learn.',
-    surfaces: ['reading', 'chat', 'books'],
+    href: '/textbooks', label: '我的教材', icon: BookOpen, surfaces: ['reading', 'chat'],
+  },
+  {
+    href: '/practice', label: '练习与错题', icon: ClipboardCheck, surfaces: ['chat', 'reading'],
+  },
+  {
+    href: '/mindmap', label: '思维导图', icon: Network, surfaces: ['chat', 'reading'],
+  },
+  {
+    href: '/profile', label: '学习档案', icon: ChartNoAxesCombined, surfaces: ['chat', 'reading'],
   },
 ]
 

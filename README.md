@@ -6,7 +6,7 @@
 - [实验心理学 AI 助教](project/integration/discrete-math-tutor/README.md)：宿主 API、学生状态、教学规划、记忆/图谱、前端与部署脚本。
 - [DeepTutor 上游源码](project/vendor/DeepTutor)：工作台前端、上游 Agent runtime、worker 与测试（含本地补丁 `LOCAL_PATCHES/`）。
 
-> 本机 8000 端口的学生端是「宿主 API + 上游 worker + Next 工作台」三服务，由源码快照 + 外部数据/密钥组合而成。
+> 忆径伴读学生端使用 Next.js 工作台和 FastAPI 后端。设 `HEART_SINGLE_BACKEND=1` 可让宿主 API 与上游 worker 共用一个进程。前端对浏览器提供同源的 API 和 WebSocket。
 > **克隆后不能直接得到同样的体验**：构建产物、教材资产、数据库、账号、模型缓存和密钥都不在 Git 里。下面按顺序列出需要补的东西。
 
 ## 仓库里没有的东西
@@ -52,7 +52,7 @@ npm ci
 npm run build
 ```
 
-三服务模式用的是构建后的 `.next/standalone/server.js` 与 `.next/static`，源码不能直接当运行包。
+发布启动 `.next/standalone/server.js`。构建脚本会把静态资源和 `public` 一起放入运行包。
 
 ## 4. 教材接入（单独分发，不入库）
 
@@ -80,7 +80,7 @@ npm run build
 project/integration/discrete-math-tutor/knowledge/courses/experimental-psychology-3/
 ```
 
-**B. 仓库外路径**——放别处，设 `TUTOR_PSYCHOLOGY_DIR` 为绝对路径（`.env` 或三服务的 `private/runtime.env`）：
+**B. 仓库外路径**——在 `.env` 或发布目录的 `private/runtime.env` 中设置 `TUTOR_PSYCHOLOGY_DIR` 为绝对路径：
 
 ```ini
 TUTOR_PSYCHOLOGY_DIR=D:\textbook\experimental-psychology-3
@@ -88,8 +88,7 @@ TUTOR_PSYCHOLOGY_DIR=D:\textbook\experimental-psychology-3
 
 ### 接线与授权
 
-- 单服务（方式 A）：设好 `TUTOR_PSYCHOLOGY_DIR`（用默认位置可省），重启宿主即可。
-- 三服务（方式 B）：初始化时带 `--assets`，脚本会把路径写进 `private/runtime.env`，并调 `scripts/assign_review_reading.py` 给 10 个账号授权全部章节：
+- 发布初始化时指定 `--assets`。脚本会把教材路径写进 `private/runtime.env`，并调用 `scripts/assign_review_reading.py` 给验收账号授权教材章节：
 
 ```powershell
 python deploy/setup_student_local.py --root <deploy> --project-env .env `
@@ -100,7 +99,7 @@ python deploy/setup_student_local.py --root <deploy> --project-env .env `
 
 ### 验证
 
-1. 登录后 对话 → 打开教材：能看到 11 章、能切章、翻页、缩放。
+1. 登录后打开「我的教材」，从书架点开教材。阅读器应能显示 11 章目录、切章、翻页和缩放。
 2. 带登录 cookie 请求 `/api/heart/legacy-reader/chapters`，应返回 11 条；返回空 = 路径或授权没接上。
 3. 选教材里一段文字提问，回答里的引用能点击跳回原页；点不动或提示版本变化 = PDF 被改过，或 manifest 与文件不匹配。
 4. 图谱 / 题库页能列出章节 = `kc_registry*` 等随包文件齐全。
@@ -151,16 +150,23 @@ Copy-Item .env.example .env
 
 密钥不要提交。学生个人模型 Key 用 `HEART_MODEL_ENCRYPTION_KEY` 加密存储，**换 key 后旧密文解不开**，只能让学生重新填。
 
-## 7. 启动方式 A：单服务 Demo（最快看到页面）
+## 7. 构建 Next.js 学生端
+
+在目标操作系统用 Node.js 24.15.0 构建同一个发行提交。Next.js 提供学生页面，PDF 阅读器由同目录下的源码和锁文件生成。
 
 ```powershell
-cd project/integration/discrete-math-tutor
-.venv/Scripts/python.exe -X utf8 -m scripts.start_server --port 8000
+cd project/vendor/DeepTutor/web
+npm ci
+npm ci --prefix tools/pdf-reader
+npm run build --prefix tools/pdf-reader
+$env:NEXT_PUBLIC_AUTH_ENABLED = "true"
+$env:DEEPTUTOR_AUTH_ENABLED = "true"
+npm run build
 ```
 
-或双击 `3-start-api.bat`。这是宿主 API + SSE + 原页面，没有 Next 工作台、没有上游 worker；功能与 8000 学生端不完全一致。
+构建脚本将静态文件与 `public` 一起放入 `.next/standalone`。发布到 Linux 时，在 Linux 重新安装依赖并构建。
 
-## 8. 启动方式 B：本机 8000 三服务（与现有体验一致的结构）
+## 8. 启动学生端
 
 在 `project/integration/discrete-math-tutor` 下，用可运行部署脚本的解释器（需 `psycopg`、`cryptography`、`psutil`、`filelock`、`httpx`）：
 
@@ -173,9 +179,9 @@ python deploy/student_release.py verify --release <deploy>/releases/<id>
 python deploy/setup_student_local.py --root <deploy> --project-env .env `
     --assets <教材目录> --python <python.exe> --node <node.exe>
 
-# 3) 预检 + 起三服务（就绪后才返回）
+# 3) 将第 7 节的构建产物放到所选发行目录的 project/vendor/DeepTutor/web/.next
+# 在 private/runtime.env 设置 HEART_SINGLE_BACKEND=1，使用同一个 ASGI 后端
 python deploy/run_student_release.py --root <deploy> --service host   --check
-python deploy/run_student_release.py --root <deploy> --service worker --check
 python deploy/run_student_release.py --root <deploy> --service web    --check
 python deploy/manage_student_local.py start --root <deploy>
 
@@ -183,7 +189,7 @@ python deploy/manage_student_local.py start --root <deploy>
 python deploy/manage_student_local.py status|restart|stop --root <deploy>
 ```
 
-默认端口：Next 工作台 `8000`、宿主 `18000`、worker `18001`（`HEART_WEB_PORT` / `HEART_HOST_PORT` / `HEART_WORKER_PORT`，均绑定 `127.0.0.1`）。账号密码、日志、`services.json` 都在 `<deploy>/private`，不会进网页资源或 Git。
+本机默认由 Next.js 在 `8000` 提供页面，后端在 `18000` 提供 API 和 WebSocket，均绑定 `127.0.0.1`。账号密码、日志、`services.json` 放在 `<deploy>/private`。线上通过 HTTPS 反代访问 Next.js，并保留上一份发行包以便回退。
 
 `setup_student_local.py` 只写基础项；检索相关还要在 `<deploy>/private/runtime.env` 补原值（`LIGHTRAG_QUERY_ENV_FILE`、`LIGHTRAG_CANDIDATE_PATH`、`LIGHTRAG_EMBED_SNAPSHOT`、`RAG_RERANK_MODEL`、`FASTEMBED_CACHE_PATH` 等），否则阅读引用、候选检索会退化或不可用。
 

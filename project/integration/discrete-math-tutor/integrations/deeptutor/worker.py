@@ -92,6 +92,8 @@ def build_app(home: Path, port: int, *, chdir: bool = True):
     from integrations.deeptutor.assessment_worker import install_assessment_worker
     install_assessment_worker(app)
     install_heart_memory(app)
+    from integrations.deeptutor.yijing_api import install_yijing
+    install_yijing(app)
     from integrations.deeptutor.attachment_retention import install as install_attachment_retention
     install_attachment_retention(app)
     install_knowledge_bridge(app, home)

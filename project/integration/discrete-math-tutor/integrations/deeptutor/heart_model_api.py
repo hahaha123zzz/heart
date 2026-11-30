@@ -1,7 +1,14 @@
 """学生个人模型配置 API：H PostgreSQL 密文存储，请求内加载。"""
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import httpx
 from uuid import UUID
 from typing import Literal
 
@@ -60,6 +67,41 @@ def _personal_profiles(user) -> list[dict] | None:
              "models": [{"id": "student-model", "name": record["model"], "model": record["model"]}]}]
 
 
+async def read_deepseek_balance(username: str) -> dict:
+    config = await asyncio.to_thread(credentials.read, username, decrypt=True)
+    if not config:
+        return {"status": "not_configured"}
+    url = urlsplit(config["base_url"])
+    if (url.scheme != "https" or url.netloc.lower() not in {"api.deepseek.com", "api.deepseek.com:443"}
+            or url.path.rstrip("/") not in {"", "/v1"} or url.query or url.fragment):
+        return {"status": "unsupported"}
+    base = "https://api.deepseek.com"
+    try:
+        async with build_student_http_client(base) as client:
+            result = await client.get(f"{base}/user/balance", headers={"Authorization": f'Bearer {config["api_key"]}'}, timeout=8)
+        result.raise_for_status()
+        data = result.json()
+        balances = []
+        for item in data["balance_infos"]:
+            currency, value = item["currency"], item["total_balance"]
+            if currency not in {"CNY", "USD"} or not isinstance(value, str) or len(value) > 40:
+                raise ValueError("invalid balance")
+            amount = Decimal(value)
+            if not amount.is_finite():
+                raise ValueError("invalid balance")
+            balances.append({"currency": currency, "total_balance": value})
+    except httpx.HTTPStatusError as exc:
+        return {"status": "unauthorized" if exc.response.status_code in (401, 403) else "unavailable"}
+    except (httpx.RequestError, KeyError, TypeError, ValueError, InvalidOperation):
+        return {"status": "unavailable"}
+    if not balances:
+        return {"status": "unavailable"}
+    current = await asyncio.to_thread(credentials.read, username)
+    if not current or current["credential_version"] != config["credential_version"]:
+        return {"status": "unavailable"}
+    return {"status": "available", "balances": balances, "checked_at": datetime.now(timezone.utc).isoformat()}
+
+
 def install_heart_model(app, home: Path) -> None:
     # 保留 home 参数兼容 worker；凭据不再读写厂家目录。
     credentials.ensure_table()
@@ -86,6 +128,36 @@ def install_heart_model(app, home: Path) -> None:
     def read_model(response: Response, payload: TokenPayload = Depends(require_auth)) -> dict:
         response.headers["Cache-Control"] = "no-store"
         return credentials.read(payload.username) or {"configured": False}
+
+    @router.get("/model/balance")
+    async def read_balance(response: Response, payload: TokenPayload = Depends(require_auth)) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            return await read_deepseek_balance(payload.username)
+        except RuntimeError:
+            return {"status": "unavailable"}
+
+    @router.get("/model/usage-today")
+    async def read_usage_today(response: Response, tz: str = Query("Asia/Shanghai", max_length=100)) -> dict:
+        from deeptutor.services.session.usage_statistics import aggregate_usage, collect_account_usage
+
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            zone = ZoneInfo(tz)
+        except (ValueError, ZoneInfoNotFoundError):
+            raise HTTPException(400, "无效的时区") from None
+        now = datetime.now(zone)
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=1)
+        records = await collect_account_usage(start.timestamp(), end.timestamp())
+        usage = await asyncio.to_thread(aggregate_usage, records, year=now.year, timezone=tz)
+        return {
+            "date": now.date().isoformat(),
+            "total_tokens": usage.totals.total_tokens,
+            "estimated_calls": usage.totals.estimated_calls,
+            "tracked_turns": usage.tracked_turns,
+            "turns": usage.turns,
+        }
 
     @router.put("/model")
     def save_model(body: ModelKeyRequest, payload: TokenPayload = Depends(require_auth)) -> dict:
