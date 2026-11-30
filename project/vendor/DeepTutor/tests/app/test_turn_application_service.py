@@ -119,7 +119,7 @@ async def test_failed_first_submission_resends_in_its_original_conversation_with
     original_user = await store.get_last_message(first_session["id"], role="user")
     assert original_user is not None
     calls["fail"] = False
-    session, retried_turn = await service.start_turn(payload)
+    session, retried_turn = await service.start_turn({**payload, "parent_message_id": None})
     events = [event async for event in service.subscribe_turn(retried_turn["id"])]
     assert session["id"] == first_session["id"]
     assert retried_turn["id"] != failed_turn["id"]

@@ -69,6 +69,10 @@ class TurnApplicationService:
                 for key, value in payload.items()
                 if key not in {"session_id", "workspace_id"}
             }
+            if not request.session_id and identity_payload.get("parent_message_id") is None:
+                # A draft has no preceding message. Browsers may replay its
+                # omitted parent as an explicit null after a failed send.
+                identity_payload.pop("parent_message_id", None)
             digest = hashlib.sha256(
                 json.dumps(identity_payload, sort_keys=True, default=str).encode()
             ).hexdigest()
