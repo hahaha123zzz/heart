@@ -24,6 +24,7 @@ vi.mock("@/hooks/useAuthStatus", () => ({
 }));
 
 vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: false }),
   default: ({
     children,
     prefetch,

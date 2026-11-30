@@ -52,6 +52,7 @@ export function ProfileLink({ collapsed = false }: ProfileLinkProps) {
       <Tooltip label={`${t("My profile")} — ${name}`} side="right">
         <Link
           href={href}
+          prefetch={false}
           className={`rounded-lg p-2 transition-colors
             ${
               active
@@ -70,6 +71,7 @@ export function ProfileLink({ collapsed = false }: ProfileLinkProps) {
     <Tooltip label={t("My profile")} as="div" className="w-full" side="right">
       <Link
         href={href}
+        prefetch={false}
         className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] transition-colors
           ${
             active

@@ -43,6 +43,7 @@ jobs:
           tests/learner-navigation.spec.tsx
           tests/sidebar-defaults.spec.tsx
           tests/sidebar-lazy-history.spec.tsx
+          tests/sidebar-prefetch.spec.tsx
           tests/student-account-settings.spec.tsx
           tests/student-settings-layout.spec.tsx
       - run: npm run build

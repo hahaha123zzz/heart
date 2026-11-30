@@ -422,7 +422,7 @@ export function SidebarShell({
 
 function DashboardLink({ active, onClick, compact = false }: { active: boolean; onClick: () => void; compact?: boolean }) {
   return (
-    <Link href="/" onNavigate={onClick} aria-current={active ? "page" : undefined} aria-label="首页"
+    <Link href="/" prefetch={false} onNavigate={onClick} aria-current={active ? "page" : undefined} aria-label="首页"
       className={`relative flex items-center rounded-lg transition-colors ${compact ? "mx-auto mt-1 size-9 justify-center" : "mx-2 mt-1 min-h-8 gap-2 px-2.5 text-[13px]"} ${active ? "bg-accent font-medium text-foreground" : "text-foreground/85 hover:bg-background/60"}`}>
       <House size={compact ? 18 : 15} strokeWidth={1.7} />
       {!compact && <span>首页</span>}

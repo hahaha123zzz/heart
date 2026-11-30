@@ -569,6 +569,7 @@ export function SidebarHome({
       ) : (
         <Link
           href="/chat"
+          prefetch={false}
           onClick={onHomeClick}
           className={`${className} ${
             active
