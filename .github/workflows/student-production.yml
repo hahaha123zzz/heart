@@ -33,6 +33,7 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm ci --prefix tools/pdf-reader
+      - run: npm audit --prefix tools/pdf-reader --omit=dev --audit-level=high
       - run: node --test tools/pdf-reader/src/active-section.test.js
       - run: npm run build --prefix tools/pdf-reader
       - run: npm run contracts:check
