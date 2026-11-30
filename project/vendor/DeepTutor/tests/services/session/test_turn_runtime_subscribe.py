@@ -447,6 +447,29 @@ async def test_start_turn_preserves_selection_tutor_runtime_context(
 
 
 @pytest.mark.asyncio
+async def test_start_turn_accepts_yijing_home_course_marker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    store = SQLiteSessionStore(tmp_path / "yijing-home.db")
+    runtime = TurnRuntimeManager(store)
+
+    async def _noop_run_turn(_execution):
+        return None
+
+    monkeypatch.setattr(runtime, "_run_turn", _noop_run_turn)
+    request = {
+        "capability": "chat",
+        "content": "什么是实验心理学",
+        "config": {"_yijing_course_id": "experimental-psychology-3"},
+    }
+    _, turn = await runtime.start_turn(request)
+
+    payload = runtime._executions[turn["id"]].payload
+    assert payload["_yijing_course_id"] == "experimental-psychology-3"
+    assert "_yijing_course_id" not in payload["config"]
+
+
+@pytest.mark.asyncio
 async def test_start_turn_persists_requested_course(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

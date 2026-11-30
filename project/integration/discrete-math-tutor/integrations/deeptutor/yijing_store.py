@@ -308,7 +308,7 @@ async def prepare_preferences(context):
     if not user or user.is_admin:
         return
     import asyncio
-    if context.config_overrides.get("_yijing_course_id") == COURSE:
+    if context.metadata.get("yijing_course_id") == COURSE:
         from .yijing_api import _course
         _course(COURSE)
         current_store().bind(context.session_id, COURSE)

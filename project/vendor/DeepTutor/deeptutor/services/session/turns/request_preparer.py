@@ -163,6 +163,7 @@ class TurnRequestPreparer:
         linked_task_ids = raw_config.pop("linked_task_ids", None)
         resource_reuse = raw_config.pop("_resource_reuse", None)
         persistent_kbs = raw_config.pop("_persistent_knowledge_bases", None)
+        yijing_course_id = raw_config.pop("_yijing_course_id", None)
         per_turn_auto_route = payload.get("auto_route")
         if per_turn_auto_route is None:
             from deeptutor.services.config.runtime_settings import load_system_settings
@@ -383,6 +384,7 @@ class TurnRequestPreparer:
                 capability_route.as_metadata() if capability_route is not None else None
             ),
             "config": validated_public_config,
+            "_yijing_course_id": yijing_course_id if yijing_course_id == "experimental-psychology-3" else "",
         }
         reading_workspace_id = _reading_workspace_id(payload.get("reading_workspace_id"))
         reading_material_id = _reading_material_id(payload.get("reading_material_id"))

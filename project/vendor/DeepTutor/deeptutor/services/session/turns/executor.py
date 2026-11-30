@@ -1034,6 +1034,7 @@ class TurnExecutor:
                     "question_notebook_references": question_notebook_references,
                     "book_references": book_references,
                     "course_id": str(payload.get("course_id") or ""),
+                    "yijing_course_id": payload.get("_yijing_course_id", ""),
                     "course_conventions": str(payload.get("course_conventions") or ""),
                     "reading_references": reading_references,
                     "learner_profile_prompt": learner_profile_prompt,
