@@ -6,7 +6,7 @@
 - [实验心理学 AI 助教](project/integration/discrete-math-tutor/README.md)：宿主 API、学生状态、教学规划、记忆/图谱、前端与部署脚本。
 - [DeepTutor 上游源码](project/vendor/DeepTutor)：工作台前端、上游 Agent runtime、worker 与测试（含本地补丁 `LOCAL_PATCHES/`）。
 
-> 本机 8000 端口的学生端是「宿主 API + 上游 worker + Next 工作台」三服务，由源码快照 + 外部数据/密钥组合而成。
+> 忆径伴读学生端使用 Next.js 工作台和 FastAPI 后端。设 `HEART_SINGLE_BACKEND=1` 可让宿主 API 与上游 worker 共用一个进程。前端对浏览器提供同源的 API 和 WebSocket。
 > **克隆后不能直接得到同样的体验**：构建产物、教材资产、数据库、账号、模型缓存和密钥都不在 Git 里。下面按顺序列出需要补的东西。
 
 ## 仓库里没有的东西
@@ -52,7 +52,7 @@ npm ci
 npm run build
 ```
 
-三服务模式用的是构建后的 `.next/standalone/server.js` 与 `.next/static`，源码不能直接当运行包。
+发布启动 `.next/standalone/server.js`。构建脚本会把静态资源和 `public` 一起放入运行包。
 
 ## 4. 教材接入（单独分发，不入库）
 
@@ -80,7 +80,7 @@ npm run build
 project/integration/discrete-math-tutor/knowledge/courses/experimental-psychology-3/
 ```
 
-**B. 仓库外路径**——放别处，设 `TUTOR_PSYCHOLOGY_DIR` 为绝对路径（`.env` 或三服务的 `private/runtime.env`）：
+**B. 仓库外路径**——在 `.env` 或发布目录的 `private/runtime.env` 中设置 `TUTOR_PSYCHOLOGY_DIR` 为绝对路径：
 
 ```ini
 TUTOR_PSYCHOLOGY_DIR=D:\textbook\experimental-psychology-3
@@ -88,8 +88,7 @@ TUTOR_PSYCHOLOGY_DIR=D:\textbook\experimental-psychology-3
 
 ### 接线与授权
 
-- 单服务（方式 A）：设好 `TUTOR_PSYCHOLOGY_DIR`（用默认位置可省），重启宿主即可。
-- 三服务（方式 B）：初始化时带 `--assets`，脚本会把路径写进 `private/runtime.env`，并调 `scripts/assign_review_reading.py` 给 10 个账号授权全部章节：
+- 发布初始化时指定 `--assets`。脚本会把教材路径写进 `private/runtime.env`，并调用 `scripts/assign_review_reading.py` 给验收账号授权教材章节：
 
 ```powershell
 python deploy/setup_student_local.py --root <deploy> --project-env .env `
@@ -100,7 +99,7 @@ python deploy/setup_student_local.py --root <deploy> --project-env .env `
 
 ### 验证
 
-1. 登录后 对话 → 打开教材：能看到 11 章、能切章、翻页、缩放。
+1. 登录后打开「我的教材」，从书架点开教材。阅读器应能显示 11 章目录、切章、翻页和缩放。
 2. 带登录 cookie 请求 `/api/heart/legacy-reader/chapters`，应返回 11 条；返回空 = 路径或授权没接上。
 3. 选教材里一段文字提问，回答里的引用能点击跳回原页；点不动或提示版本变化 = PDF 被改过，或 manifest 与文件不匹配。
 4. 图谱 / 题库页能列出章节 = `kc_registry*` 等随包文件齐全。
