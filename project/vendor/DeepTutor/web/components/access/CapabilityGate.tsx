@@ -24,8 +24,9 @@ export default function CapabilityGate({
   const { isLearningAccount } = useCapabilityAccess();
   const isReading = pathname === READING_HOME || pathname.startsWith(`${READING_HOME}/`);
   const { learningPolicy } = useAuthStatus();
-  const canReadChat = /^\/chat\/[^/]+$/.test(pathname) && learningPolicy?.allowedSurfaces.includes("chat");
-  const capability = isLearningAccount && (isReading || canReadChat) ? null : capabilityForPath(pathname);
+  const isChat = pathname === "/chat" || /^\/chat\/[^/]+$/.test(pathname);
+  const canOpenChat = isChat && learningPolicy?.allowedSurfaces.includes("chat");
+  const capability = isLearningAccount && (isReading || canOpenChat) ? null : capabilityForPath(pathname);
   return (
     <RequireCapability capability={capability}>{children}</RequireCapability>
   );

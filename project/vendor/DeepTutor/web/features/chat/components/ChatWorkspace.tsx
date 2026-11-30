@@ -2865,7 +2865,7 @@ export default function ChatWorkspace({ home = false, initialReader }: { home?: 
                   </button>
                 </div>
               ) : null}
-              {needsModel && (hasMessages || initialReader) && <Link className="mx-auto my-2 text-xs text-primary underline" href="/settings/model">配置个人模型后继续提问</Link>}
+              {needsModel && !home && <Link className="mx-auto my-2 text-xs text-primary underline" href="/settings/model">配置个人模型后继续提问</Link>}
               <ChatComposer
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
