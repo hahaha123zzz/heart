@@ -68,15 +68,15 @@ it("loads conversation history while navigation remains usable, then preserves s
   );
   expect(container.querySelector('[aria-busy="true"]')).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Co-Writer" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /More/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "更多" })).toBeDisabled();
 
   const history = await screen.findByText("Retained session");
   const scroller = history.closest(".overflow-y-auto");
   expect(scroller).toContainElement(
-    screen.getByRole("link", { name: "我的学习" }),
+    screen.getByRole("link", { name: "我的教材" }),
   );
   expect(scroller).not.toContainElement(
-    screen.getByRole("link", { name: "对话" }),
+    screen.getByRole("link", { name: "新建对话" }),
   );
   expect(scroller).not.toContainElement(
     screen.getByRole("link", { name: "Settings" }),
@@ -109,35 +109,39 @@ it("keeps Home pinned even when a previous layout folded it into More", () => {
       collapsed: ["/chat"],
     }),
   );
-  render(<SidebarShell />);
-  expect(screen.getAllByRole("link", { name: "对话" })).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: "Arrange 对话" })).toBeNull();
-  fireEvent.click(screen.getByRole("link", { name: "对话" }));
-  expect(fixture.push).toHaveBeenCalledWith("/chat");
+  const onNewChat = vi.fn();
+  render(<SidebarShell onNewChat={onNewChat} />);
+  expect(screen.getAllByRole("link", { name: "新建对话" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Arrange 新建对话" })).toBeNull();
+  const link = screen.getByRole("link", { name: "新建对话" });
+  expect(link).toHaveAttribute("href", "/chat");
+  document.addEventListener("click", event => event.preventDefault(), { once: true });
+  fireEvent.click(link);
+  expect(onNewChat).toHaveBeenCalledTimes(1);
 });
 
 it("resizes with the keyboard, persists across mounts, and resets on double click", () => {
   const first = render(<SidebarShell />);
   const handle = screen.getByRole("separator", { name: "Resize sidebar" });
   fireEvent.keyDown(handle, { key: "ArrowRight" });
-  expect(handle).toHaveAttribute("aria-valuenow", "230");
+  expect(handle).toHaveAttribute("aria-valuenow", "266");
   expect(
     first.container
       .querySelector("aside")!
       .style.getPropertyValue("--sidebar-width"),
-  ).toBe("230px");
+  ).toBe("266px");
   first.unmount();
   render(<SidebarShell />);
   const restored = screen.getByRole("separator", { name: "Resize sidebar" });
-  expect(restored).toHaveAttribute("aria-valuenow", "230");
+  expect(restored).toHaveAttribute("aria-valuenow", "266");
   fireEvent.keyDown(restored, { key: "Home" });
   fireEvent.keyDown(restored, { key: "ArrowLeft" });
-  expect(restored).toHaveAttribute("aria-valuenow", "220");
+  expect(restored).toHaveAttribute("aria-valuenow", "248");
   fireEvent.keyDown(restored, { key: "End" });
   fireEvent.keyDown(restored, { key: "ArrowRight" });
   expect(restored.getAttribute("aria-valuenow")).toBe(
     restored.getAttribute("aria-valuemax"),
   );
   fireEvent.doubleClick(restored);
-  expect(restored).toHaveAttribute("aria-valuenow", "220");
+  expect(restored).toHaveAttribute("aria-valuenow", "256");
 });

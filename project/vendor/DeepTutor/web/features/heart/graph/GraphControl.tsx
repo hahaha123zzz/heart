@@ -4,7 +4,7 @@ import forceAtlas2 from 'graphology-layout-forceatlas2'
 import FA2LayoutSupervisor from 'graphology-layout-forceatlas2/worker'
 import { useEffect, useRef } from 'react'
 
-import { EdgeType, NodeType } from './useLightragGraph'
+import type { EdgeType, NodeType } from './types'
 import useIsDarkMode from './useIsDarkMode'
 import * as Constants from './constants'
 
@@ -75,6 +75,8 @@ const GraphControl = ({ disableHoverEffect }: { disableHoverEffect?: boolean }) 
     try {
       if (typeof sigma.setGraph === 'function') {
         sigma.setGraph(sigmaGraph as unknown as AbstractGraph<NodeType, EdgeType>)
+        // Populate Sigma's edge program indices before layout and styling emit updates.
+        sigma.refresh()
         console.log('Binding graph to sigma instance')
       } else {
         console.error('Sigma missing setGraph function')
@@ -351,7 +353,7 @@ const GraphControl = ({ disableHoverEffect }: { disableHoverEffect?: boolean }) 
           }
           return attr
         },
-        { attributes: ['size'] }
+        { attributes: ['size', 'type'] }
       )
 
       sigma.refresh()

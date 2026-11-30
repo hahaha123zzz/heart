@@ -5,8 +5,12 @@ import type { LegacyCitationReference } from "@/features/heart/LegacyTextbook";
 import type { LegacyReaderContext } from "@/lib/legacy-reader-context";
 import {LegacyTextbook} from "@/features/heart/LegacyTextbook";
 import { LegacyTextbookWorkspace } from "@/features/heart/LegacyTextbookWorkspace";
+import { FocusTextbookWorkspace } from "@/features/yijing/FocusTextbookWorkspace";
+import { cumulativeMessageUsage } from "@/features/chat/messages/usage-summary";
 
 import BrandLogo from "@/components/common/BrandLogo";
+import HomeReport from "@/features/yijing/HomeReport";
+import { useCapabilityAccess } from "@/components/access/CapabilityAccessContext";
 
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
@@ -262,7 +266,12 @@ interface KnowledgeBase {
 /*  Chat page                                                         */
 /* ------------------------------------------------------------------ */
 
-export default function ChatWorkspace() {
+export default function ChatWorkspace({ home = false, initialReader }: { home?: boolean; initialReader?: { materialId: string; materialRevision: number; locator: number } } = {}) {
+  const { has: hasCapability, isLearningAccount } = useCapabilityAccess();
+  const needsModel = isLearningAccount && !hasCapability("llm");
+  const yijingEntry = home || !!initialReader;
+  const TextbookLayout = initialReader ? FocusTextbookWorkspace : LegacyTextbookWorkspace;
+  const [focusChatOpen, setFocusChatOpen] = useState(false);
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
   const searchParams = useSearchParams();
   const requestedWorkspaceId = searchParams.get("dt_workspace") ?? searchParams.get("workspace") ?? null;
@@ -421,7 +430,7 @@ export default function ChatWorkspace() {
   // Single right-side panel: the Activity/Viewer. Its home view is the
   // session activity; files and web pages open as tabs alongside it.
   const [viewerPanelOpen, setViewerPanelOpen] = useState(false);
-  const [textbookOpen, setTextbookOpenState] = useState(false);
+  const [textbookOpen, setTextbookOpenState] = useState(!!initialReader);
   const setTextbookOpen = useCallback((open: boolean) => {
     setTextbookOpenState(open);
     try { window.sessionStorage.setItem("dt:legacy-textbook:open", open ? "1" : "0"); } catch {}
@@ -439,11 +448,19 @@ export default function ChatWorkspace() {
     locator: number;
     reference?: LegacyCitationReference;
     nonce?: number;
-  } | null>(null);
+  } | null>(initialReader || null);
   const citationRequestRef = useRef(0);
   const [legacyReaderContext, setLegacyReaderContext] = useState<LegacyReaderContext | null>(null);
   const legacyReaderContextRef = useRef<LegacyReaderContext | null>(null);
   const updateLegacyReaderContext = useCallback((context: LegacyReaderContext) => {
+    if(context.source === "viewport" && window.location.pathname.startsWith("/textbooks/")) {
+      const url = new URL(window.location.href);
+      url.pathname = `/textbooks/${encodeURIComponent(context.documentId)}/read`;
+      url.searchParams.set("materialId",context.materialId);
+      url.searchParams.set("revision",String(context.materialRevision));
+      url.searchParams.set("page",String(context.locator));
+      if(url.href!==window.location.href)window.history.replaceState(window.history.state,"",url);
+    }
     if (context.source === "viewport" && legacyReaderContextRef.current?.source === "selection") return;
     legacyReaderContextRef.current = context;
     setLegacyReaderContext(context);
@@ -706,8 +723,9 @@ export default function ChatWorkspace() {
   const handleLegacyTextbookAsk = useCallback((text: string, context: LegacyReaderContext) => {
     legacyReaderContextRef.current = context;
     setLegacyReaderContext(context);
+    if (initialReader) setFocusChatOpen(true);
     prefillInputRef.current?.(text);
-  }, []);
+  }, [initialReader]);
   const handleLegacyReaderAttach = useCallback((attachment: {
     type: string;
     filename: string;
@@ -1138,6 +1156,15 @@ export default function ChatWorkspace() {
     },
     [messagesContainerRef, shouldAutoScrollRef],
   );
+  const requestedMessageId = searchParams.get("messageId");
+  const focusedMessageRef = useRef("");
+  useEffect(() => {
+    const id = Number(requestedMessageId);
+    const key = `${state.sessionId}:${id}`;
+    if (!Number.isSafeInteger(id) || id < 1 || focusedMessageRef.current === key || !state.messages.some(message => message.id === id)) return;
+    const frame = requestAnimationFrame(() => { jumpToTurn(`m${id}`); focusedMessageRef.current = key; });
+    return () => cancelAnimationFrame(frame);
+  }, [requestedMessageId, state.sessionId, state.messages, jumpToTurn]);
   /** Leave history and start following the live end of the turn again. */
   const resumeFollowingLatest = useCallback(() => {
     shouldAutoScrollRef.current = true;
@@ -1329,11 +1356,13 @@ export default function ChatWorkspace() {
       !sessionIdParam &&
       state.sessionId !== entrySessionId.current
     ) {
-      router.replace(scopedUrl(`/chat/${encodeURIComponent(state.sessionId)}`, state.workspaceId || ""), {
+      const next = new URLSearchParams(searchParams.toString());
+      next.set("conversationId", state.sessionId);
+      router.replace(initialReader ? `${window.location.pathname}?${next}` : scopedUrl(`/chat/${encodeURIComponent(state.sessionId)}`, state.workspaceId || ""), {
         scroll: false,
       });
     }
-  }, [state.sessionId, state.workspaceId, sessionIdParam, router]);
+  }, [state.sessionId, state.workspaceId, sessionIdParam, router, initialReader, searchParams]);
 
   useEffect(() => {
     setActiveSessionId(state.sessionId || sessionIdParam || null);
@@ -1958,6 +1987,11 @@ export default function ChatWorkspace() {
 
   const handleSend = useCallback(
     async (content: string) => {
+      if (needsModel) {
+        prefillInputRef.current?.(content);
+        notify("请先在设置中配置个人模型。");
+        return;
+      }
       // An existing session saves its selector before the next turn starts.
       // The composer may be used immediately after changing the dropdown.
       if (!(await waitForReplyLanguageSave(
@@ -2085,6 +2119,7 @@ export default function ChatWorkspace() {
       // session's preferences, so the pill's state and the conversation's real
       // binding can never drift apart — and detaching actually detaches.
       config = { ...(config ?? {}), _course_id: courseId,
+        ...((home && !state.sessionId && !courseId) || initialReader ? { _yijing_course_id: "experimental-psychology-3" } : {}),
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentNameSet, resourceReuse.policy),
       };
@@ -2147,7 +2182,7 @@ export default function ChatWorkspace() {
       if (!resourceReuse.policy.memory) setSelectedMemoryFiles([]);
     },
     [
-      draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
+      needsModel, home, initialReader, draftTaskIds, state.sessionId, resourceReuse, state.knowledgeBases, state.resourceSelection, agentNameSet, setKBs, setPersonaSelection, setResourceSelection,
       activeCap.value, authLoading, learningPolicy, state.workspaceMode,
       attachments,
       bookReferencesPayload,
@@ -2503,6 +2538,8 @@ export default function ChatWorkspace() {
     downloadChatMarkdown(state.messages, { title });
   }, [state.messages]);
 
+  const readerUsage = useMemo(() => initialReader ? cumulativeMessageUsage(state.messages).at(-1) : undefined, [initialReader, state.messages]);
+
   return (
     <ResourceReuseContext.Provider value={resourceReuse}>
     <QuizFollowupProvider>
@@ -2526,7 +2563,7 @@ export default function ChatWorkspace() {
             data-viewer-open={viewerPanelOpen ? "true" : "false"}
             className="chat-preview-shell flex h-full flex-col overflow-hidden bg-[var(--background)]"
           >
-            <div className="mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-6 pt-3 pb-0">
+            {!initialReader && <div className="mx-auto flex w-full max-w-[960px] flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-6 pt-3 pb-0">
               <div className="group/title min-w-0 flex flex-1 items-center gap-2">
                 {/* Where this conversation lives, ahead of its title — the same
                     breadcrumb the composer pill writes, so an opened
@@ -2617,13 +2654,20 @@ export default function ChatWorkspace() {
                 />
                 <button type="button" onClick={()=>{if(textbookOpen){handleCloseTextbook()}else{setTextbookTarget(null);setTextbookOpen(true)}}} className="rounded-lg border border-border px-3 py-1.5 text-sm">{textbookOpen?"关闭教材":"打开教材"}</button>
               </div>
-            </div>
-            <LegacyTextbookWorkspace
+            </div>}
+            <TextbookLayout
               open={textbookOpen}
               onClose={handleCloseTextbook}
-              reader={textbookOpen ? <LegacyTextbook onClose={handleCloseTextbook} onAsk={handleLegacyTextbookAsk} onAttach={handleLegacyReaderAttach} onReaderContext={updateLegacyReaderContext} target={textbookTarget} /> : null}
+              chatOpen={focusChatOpen}
+              onChatOpen={setFocusChatOpen}
+              locationLabel={legacyReaderContext ? `第 ${legacyReaderContext.chapterId} 章 · 第 ${legacyReaderContext.locator} 页` : undefined}
+              streaming={state.isStreaming}
+              hasAnswer={state.messages.some(message => message.role === "assistant" && Boolean(message.content))}
+              sessionTokens={readerUsage?.total_tokens ?? null}
+              sessionEstimated={Boolean(readerUsage?.estimated_calls)}
+              reader={textbookOpen ? <LegacyTextbook focused={Boolean(initialReader)} onClose={handleCloseTextbook} onAsk={handleLegacyTextbookAsk} onAttach={handleLegacyReaderAttach} onReaderContext={updateLegacyReaderContext} target={textbookTarget} /> : null}
             >
-            <div className="flex w-full flex-1 min-h-0 flex-col">
+            <div className={`flex w-full flex-1 min-h-0 flex-col ${home && !hasMessages && !textbookOpen ? "yj-home-body" : ""}`}>
               {sessionLoading || sessionLoadFailed ? (
                 <div className="flex w-full flex-1 min-h-0 justify-center px-6">
                   <div className="h-full w-full max-w-[960px]">
@@ -2634,7 +2678,13 @@ export default function ChatWorkspace() {
                     />
                   </div>
                 </div>
-              ) : !hasMessages ? (
+              ) : !hasMessages ? (initialReader ? (
+                <div className="flex flex-1 items-center justify-center px-6 text-sm text-muted-foreground">可以问我这页的内容。</div>
+              ) : yijingEntry ? (
+                <div className={`yj-welcome ${textbookOpen ? "yj-reader-welcome" : ""}`}>
+                  <div><span>忆径伴读 · 你的学习伙伴</span><h1>今天想学些什么？</h1><p>从一个问题开始，沿着理解的路径慢慢向前。</p></div>
+                </div>
+                ) : (
                 <div className="flex w-full flex-1 min-h-0 items-end justify-center pb-14 animate-fade-in px-6">
                   <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
                     <BrandLogo compact className="h-12 w-16 shrink-0" />
@@ -2643,6 +2693,7 @@ export default function ChatWorkspace() {
                     </h1>
                   </div>
                 </div>
+                )
               ) : (
                 // Positioned wrapper spanning exactly the scrollport, so the
                 // turn navigator can overlay the left gutter without living
@@ -2814,6 +2865,7 @@ export default function ChatWorkspace() {
                   </button>
                 </div>
               ) : null}
+              {needsModel && (hasMessages || initialReader) && <Link className="mx-auto my-2 text-xs text-primary underline" href="/settings/model">配置个人模型后继续提问</Link>}
               <ChatComposer
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
@@ -2940,7 +2992,8 @@ export default function ChatWorkspace() {
                 it through the normal send path: this page is already a draft
                 session when it has no messages, so that both creates the
                 session and starts it on the topic. */}
-              {!hasMessages && !authLoading && !learningPolicy ? (
+              {home && !hasMessages && !textbookOpen ? <HomeReport /> : null}
+              {!yijingEntry && !hasMessages && !authLoading && !learningPolicy ? (
                 <StarterSuggestions
                   workspaceId={state.workspaceId || ""}
                   onPick={(prompt) => void handleSend(prompt)}
@@ -2951,12 +3004,12 @@ export default function ChatWorkspace() {
                 aria-hidden="true"
                 className="shrink-0"
                 style={{
-                  flexGrow: hasMessages ? 0 : 1.4,
+                  flexGrow: hasMessages || yijingEntry ? 0 : 1.4,
                   transition: "flex-grow 650ms cubic-bezier(0.16, 1, 0.3, 1)",
                 }}
               />
             </div>
-            </LegacyTextbookWorkspace>
+            </TextbookLayout>
             <NotebookRecordPicker
               open={showNotebookPicker}
               onClose={handleCloseNotebookPicker}

@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { redirect, usePathname } from "next/navigation";
+import { YijingSettingsShell, STUDENT_SETTINGS_PATHS } from "@/features/yijing/Settings";
 import SettingsMain from "@/components/settings/SettingsMain";
 import {
   ModelCatalogProvider,
@@ -24,14 +24,10 @@ function SettingsContent({ children }: Readonly<{ children: React.ReactNode }>) 
   const access = useSettingsAccess();
   const pathname = usePathname();
   if (!access.resolved) return <div aria-busy="true">正在读取账号设置…</div>;
+  if (pathname === "/settings/preferences") redirect("/profile?tab=preferences");
   if (access.hideAdminOnly) {
-    if (pathname !== "/settings/model") redirect("/settings/model");
-    return (
-      <main className="min-h-dvh bg-background p-6 text-foreground">
-        <Link href="/learning" className="inline-block rounded-md px-3 py-2 text-sm hover:bg-accent">返回我的学习</Link>
-        {children}
-      </main>
-    );
+    if (!STUDENT_SETTINGS_PATHS.has(pathname)) redirect("/settings/model");
+    return <YijingSettingsShell>{children}</YijingSettingsShell>;
   }
   return (
     <SettingsProvider>

@@ -10,7 +10,7 @@ import BrandLogo from "@/components/common/BrandLogo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useModalDialog } from "@/hooks/useModalDialog";
-import { Menu, X } from "lucide-react";
+import { House, Menu, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useDevice } from "@/hooks/useDevice";
 import type { ReactNode } from "react";
@@ -19,7 +19,7 @@ import type { ReactNode } from "react";
    threading a callback down through WorkspaceSidebar/UtilitySidebar. Null on
    desktop and anywhere outside AppShell, so `drawer?.close()` is a no-op there
    rather than a crash. */
-const SidebarDrawerContext = createContext<{ close: () => void } | null>(null);
+const SidebarDrawerContext = createContext<{ close: () => void; historyOnly: boolean } | null>(null);
 
 export function useSidebarDrawer() {
   return useContext(SidebarDrawerContext);
@@ -64,10 +64,10 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
     setDrawerOpen(false);
   }
 
+  const focusedReading = Boolean(pathname?.startsWith("/textbooks/") && pathname.endsWith("/read"));
   const drawerRef = useModalDialog(close, false, undefined, isMobile && drawerOpen);
-
   return (
-    <SidebarDrawerContext.Provider value={{ close }}>
+    <SidebarDrawerContext.Provider value={{ close, historyOnly: focusedReading }}>
       {/* dvh, not vh: iOS Safari's 100vh includes the retracted address bar, so
           a vh-sized shell pushes the composer under it. */}
       <div className="flex h-dvh overflow-hidden">
@@ -87,7 +87,7 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
           ref={drawerRef}
           role={isMobile && drawerOpen ? "dialog" : undefined}
           aria-modal={isMobile && drawerOpen ? true : undefined}
-          aria-label={isMobile && drawerOpen ? "导航" : undefined}
+          aria-label={isMobile && drawerOpen ? (focusedReading ? "历史对话" : "导航") : undefined}
           tabIndex={isMobile && drawerOpen ? -1 : undefined}
           inert={isMobile && !drawerOpen ? true : undefined}
           className={`max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:shadow-xl max-md:transition-transform max-md:duration-200 max-md:ease-out ${
@@ -107,7 +107,7 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              aria-label={t("Open navigation")}
+              aria-label={focusedReading ? "打开历史对话" : t("Open navigation")}
               aria-expanded={drawerOpen}
               className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
             >
@@ -116,6 +116,7 @@ export default function AppShell({ sidebar, children }: AppShellProps) {
             <Link href="/" className="flex items-center gap-1.5">
               <BrandLogo className="h-9 w-[97px] shrink-0" />
             </Link>
+            {pathname !== "/" && <Link href="/" className="ml-auto inline-flex h-10 items-center gap-1.5 rounded-lg px-2 text-sm"><House size={17} />首页</Link>}
           </div>
 
           <div className="min-h-0 flex-1 overflow-hidden">{children}</div>

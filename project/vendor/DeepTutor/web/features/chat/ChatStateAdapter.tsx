@@ -553,6 +553,14 @@ function draftFailedSubmissionKey(): string {
   return `draft:${activeWorkspaceId() || "general"}`;
 }
 
+function readDraftFailures(): FailedSubmissionRecord[] {
+  // The dashboard uses the chat composer, but opening it must not restore a
+  // transcript. Keep the stored submissions available on the chat page.
+  return window.location.pathname === "/"
+    ? []
+    : readFailedSubmissions(draftFailedSubmissionKey());
+}
+
 function restoredFailedMessage(
   record: FailedSubmissionRecord,
   parentMessageId: number | null,
@@ -2668,7 +2676,7 @@ export function ChatStateAdapterProvider({
     dispatch({
       type: "ENSURE_DRAFT_SESSION",
       key: makeDraftKey(),
-      failedRecords: readFailedSubmissions(draftFailedSubmissionKey()),
+      failedRecords: readDraftFailures(),
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -3548,7 +3556,7 @@ export function ChatStateAdapterProvider({
       dispatch({
         type: "ENSURE_DRAFT_SESSION",
         key,
-        failedRecords: readFailedSubmissions(draftFailedSubmissionKey()),
+        failedRecords: readDraftFailures(),
       });
       return key;
     },

@@ -1,0 +1,33 @@
+"use client";
+import { useCallback, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { ArrowRight, BookOpen, ClipboardCheck, History, Lightbulb, Plus, Sparkles } from "lucide-react";
+import Markdown from "@/components/common/MarkdownRenderer";
+import { setPendingPrompt } from "@/lib/pending-prompt";
+import { createSet, getBank, getMistakes, getSets, type PracticeItem } from "./practice-api";
+import { useExperience } from "./useExperience";
+import { CoursePicker, Empty, Failure, Loading, Page } from "./ExperienceUI";
+import styles from "./Yijing.module.css";
+
+export default function PracticePage() {
+  const query=useSearchParams(),router=useRouter();
+  const tab=query.get("tab")||"practice", knowledge=query.get("knowledgeId")||"";
+  const loadBank=useCallback(()=>getBank(knowledge),[knowledge]);
+  const loadMistakes=useCallback(()=>getMistakes(knowledge),[knowledge]);
+  const bank=useExperience(loadBank), mistakes=useExperience(loadMistakes), history=useExperience(getSets);
+  const [selected,setSelected]=useState<string[]>([]),[mode,setMode]=useState<"practice"|"test">("practice");
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  const requestId=useRef(crypto.randomUUID());
+  const [extra,setExtra]=useState<PracticeItem[]>([]);
+  async function start(ids:string[]) { if(busy||!ids.length)return;setBusy(true);setError("");try {const value=await createSet(ids,mode,requestId.current);router.push(`/practice/sessions/${value.id}`);} catch(err){setError(err instanceof Error?err.message:"开始失败");setBusy(false);} }
+  function changeTab(next:string){const q=new URLSearchParams(query.toString());q.set("tab",next);router.push(`/practice?${q}`,{scroll:false});}
+  return <Page eyebrow="PRACTICE, REFLECT, REMEMBER" title="练习与错题" description="在一次次尝试中，找到理解更扎实的地方。" action={<CoursePicker/>}>
+    <div className={styles.tabs} role="tablist" aria-label="练习分类">{[{id:"practice",name:"智能练习",icon:Sparkles},{id:"mistakes",name:"我的错题",icon:BookOpen},{id:"history",name:"练习记录",icon:History}].map(t=><button role="tab" type="button" key={t.id} aria-selected={tab===t.id} onClick={()=>changeTab(t.id)}><t.icon size={15} className="inline mr-2"/>{t.name}</button>)}</div>
+    {knowledge&&<div className={styles.notice}>已按所选知识点筛选。<Link href="/practice">显示全部题目 →</Link></div>}
+    {error&&<Failure message={error} retry={()=>{setError("");requestId.current=crypto.randomUUID();}}/>}
+    {tab==="practice"&&<><div className={`${styles.encourage} mb-6`}><div><Lightbulb size={26}/><div><strong>从真实题目出发，练习更有依据。</strong><p>仅展示当前账号可访问的教材题目；正式错题只来自可确认的评分。</p></div></div><Link href="/learning/practice?view=bank">导入与管理题库 ↗</Link></div>{bank.error&&<Failure message={bank.error} retry={bank.retry}/>} {bank.loading?<Loading/>:bank.data?.total?<><div className={styles.toolbar}><h2 className="text-base font-semibold">选择本次练习 · {bank.data.total} 道可用题目</h2><div className="flex flex-wrap gap-3 items-center"><div className={styles.segments} role="group" aria-label="答题模式"><button aria-pressed={mode==="practice"} onClick={()=>setMode("practice")}>练习模式</button><button aria-pressed={mode==="test"} onClick={()=>setMode("test")}>测试模式</button></div><button className={styles.primary} disabled={busy||!selected.length} onClick={()=>void start(selected)}><Plus size={15}/>{busy?"正在开始…":`开始练习${selected.length?`（${selected.length}）`:""}`}</button></div></div><div className={styles.card}>{[...bank.data.items,...extra].map(q=><label className={styles.question} key={q.id}><input type="checkbox" className="mt-1 accent-primary" checked={selected.includes(q.id)} onChange={e=>{requestId.current=crypto.randomUUID();setSelected(value=>e.target.checked?[...value,q.id].slice(0,30):value.filter(id=>id!==q.id));}}/><div><Markdown content={q.question}/><small>{q.material_title||"教材关联题目"} · {q.question_type}</small></div></label>)}{bank.data.next_offset!==null&&<button className={styles.secondary} onClick={()=>void getBank(knowledge,bank.data!.items.length+extra.length).then(value=>setExtra(old=>[...old,...value.items]))}>加载更多题目</button>}</div></>:!bank.error&&<div className={styles.card}><Empty title="还没有可用于练习的题目" action={<Link className={styles.primary} href="/learning/practice?view=bank">导入或管理题库<ArrowRight size={15}/></Link>}>教材题库导入、已保存的教学题目完成关联后，会出现在这里。不会以示例题替代真实题库。</Empty></div>}</>}
+    {tab==="mistakes"&&<>{mistakes.error&&<Failure message={mistakes.error} retry={mistakes.retry}/>} {mistakes.loading?<Loading/>:mistakes.data?.items.length?<div className="space-y-4">{mistakes.data.items.map(item=><div className={styles.card} key={item.question.id}><div className="mb-4 flex gap-3 justify-between"><span className={styles.badge}>{item.status==="reviewed"?"近期已答对，保留错题历史":"待巩固"}</span><span className={styles.muted}>累计 {item.wrong_count} 次确认错误</span></div><Markdown content={item.question.question}/><div className="mt-4 text-xs text-muted-foreground">最近作答：{item.history[0]?.answer||"未作答"}</div><div className="mt-4 flex flex-wrap gap-3"><button className={styles.primary} disabled={busy} onClick={()=>void start([item.question.id])}>重新练习</button><button className={styles.secondary} onClick={()=>{setPendingPrompt(`请帮我理解这道错题，先给提示，不直接给答案。\n练习记录：${item.history[0]?.session_id}\n题目：${item.question.question}\n我的作答：${item.history[0]?.answer}`);router.push("/chat");}}>AI 陪练</button><Link className={styles.secondary} href={`/practice/reports/${item.history[0]?.session_id}`}>查看报告</Link></div></div>)}</div>:!mistakes.error&&<div className={styles.card}><Empty title="这里还没有确认的错题">完成练习后，可确认的错误会保留在这里。待审核与待评估的回答会留在报告中。</Empty><Link className="block text-center text-xs text-primary" href="/learning/practice?view=mistakes">查看原有题库错题 →</Link></div>}</>}
+    {tab==="history"&&<>{history.error&&<Failure message={history.error} retry={history.retry}/>} {history.loading?<Loading/>:history.data?.items.length?<div className={styles.card}>{history.data.items.map((set,index)=><div className={styles.question} key={set.id}><span className={styles.emptyIcon}><ClipboardCheck size={20}/></span><div><p>实验心理学 · {set.summary.questions} 题{set.mode==="test"?"测试":"练习"}</p><small>{new Date(set.created_at*1000).toLocaleString("zh-CN")} · {set.status==="completed"?`${set.summary.confirmed_count} 题已核对，${set.summary.pending_count} 题待评估`:"作答进行中，可恢复"}</small></div><Link href={set.status==="completed"?`/practice/reports/${set.id}`:`/practice/sessions/${set.id}`}>{set.status==="completed"?"查看报告":"继续作答"}<ArrowRight size={14}/></Link></div>)}</div>:!history.error&&<div className={styles.card}><Empty title="每一次尝试，都会在这里留下记录">开始并完成一次练习，即可查看真实作答报告。</Empty></div>}</>}
+  </Page>;
+}

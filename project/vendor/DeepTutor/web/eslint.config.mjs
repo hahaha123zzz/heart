@@ -80,6 +80,8 @@ const config = [
       "test-results/**",
       "contracts/generated/.tmp/**",
       "public/pdfjs/**",
+      // Built from the host reader source; third-party PDF/React bundles.
+      "public/static/pdf-reader/**",
     ],
   },
 ];

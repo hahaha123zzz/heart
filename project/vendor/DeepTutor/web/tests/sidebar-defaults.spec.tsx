@@ -12,14 +12,14 @@ import {
 
 beforeEach(() => localStorage.clear());
 
-it("new profiles see two primary entries and no folded features", () => {
+it("new profiles see the learning workspace with the More group empty", () => {
   expect(readNavLayout()).toBeNull();
   const resolved = resolveNavLayout(
     PRIMARY_NAV_HREFS,
     readNavLayout(),
     DEFAULT_COLLAPSED_NAV
   );
-  expect(resolved.visible).toEqual(["/chat", "/learning"]);
+  expect(resolved.visible).toEqual(["/chat", "/textbooks", "/practice", "/mindmap", "/profile"]);
   expect(resolved.collapsed).toEqual([]);
   expect(resolved.customized).toBe(false);
   expect(SECONDARY_NAV.map(item => item.href)).toEqual([

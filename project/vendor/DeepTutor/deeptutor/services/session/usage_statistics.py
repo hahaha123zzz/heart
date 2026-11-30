@@ -157,6 +157,33 @@ def _call_summary(call: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def collect_account_usage(start_at: float, end_at: float) -> list[dict[str, Any]]:
+    """Read tracked usage for the authenticated account across its workspaces."""
+    import asyncio
+
+    from deeptutor.services.llm.usage_ledger import combined_usage_records
+    from deeptutor.services.session import get_session_store
+    from deeptutor.services.workspace import get_content_workspace_service
+    from deeptutor.services.workspace.activity import data_activity
+    from deeptutor.services.workspace.context import workspace_context
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    records = []
+    with data_activity():
+        workspace_ids = [""] + [
+            row["workspace_id"]
+            for row in get_content_workspace_service()._catalog()
+            if row.get("kind") == "workspace"
+        ]
+        for workspace_id in workspace_ids:
+            try:
+                with workspace_context(workspace_id):
+                    records.extend(await get_session_store().usage_records(start_at, end_at))
+            except WorkspaceError:
+                continue
+    return await asyncio.to_thread(combined_usage_records, records, start_at, end_at)
+
+
 def aggregate_usage(records: list[dict[str, Any]], *, year: int, timezone: str) -> UsageStatistics:
     zone = ZoneInfo(timezone)
     start = datetime(year, 1, 1, tzinfo=zone)

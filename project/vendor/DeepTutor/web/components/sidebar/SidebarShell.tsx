@@ -1,6 +1,6 @@
 "use client";
 
-import { navigateTask } from "@/lib/workspace-scope";
+import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import BrandLogo from "@/components/common/BrandLogo";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -14,7 +14,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useAppShell } from "@/context/AppShellContext";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { House, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import SessionList from "@/components/SessionList";
@@ -29,7 +29,8 @@ import type { MasteryTopicLabel } from "@/lib/learning-api";
 import type { ReadingCollectionLabel } from "@/lib/reading-workspace-api";
 import type { StudyCourse } from "@/lib/courses-api";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
-import { SidebarHome, SidebarNav } from "@/components/sidebar/SidebarNav";
+import { NavigationPending, SidebarHome, SidebarNav } from "@/components/sidebar/SidebarNav";
+import { ConversationSearch } from "@/components/sidebar/ConversationSearch";
 import { SECONDARY_NAV, isNavActive } from "@/components/sidebar/nav-entries";
 import Tooltip from "@/shared/ui/Tooltip";
 import {
@@ -110,6 +111,7 @@ export function SidebarShell({
   const { sidebarCollapsed, setSidebarCollapsed: setCollapsed } = useAppShell();
   const { isMobile } = useDevice();
   const drawer = useSidebarDrawer();
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const recentsScrollRef = useRef<HTMLDivElement>(null);
   // One load for the whole column: the workspace groups head their own
   // section with it and the row menus offer it as a move destination.
@@ -163,12 +165,14 @@ export function SidebarShell({
     // Always reset to a fresh session (mirrors the old "New Chat" affordance);
     // let modifier-clicks fall through to default Link behavior so middle-click
     // open-in-new-tab still works.
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button === 1)
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)
       return;
-    event.preventDefault();
     drawer?.close();
     onNewChat?.();
-    navigateTask("/chat", router.push);
+    if (activeWorkspaceId()) {
+      event.preventDefault();
+      navigateTask("/chat", router.push);
+    }
   };
 
   // Everything the learner has, minus the archived and minus the tutor threads
@@ -181,6 +185,90 @@ export function SidebarShell({
       !session.preferences?.archived && !session.preferences?.parent_session_id,
   );
 
+  const history = (
+    showSessions &&
+    onSelectSession &&
+    onRenameSession &&
+    onDeleteSession ? (
+      <section aria-label="历史对话" className={drawer?.historyOnly ? "px-2 pt-3" : "mt-3 px-2 pt-0.5"}>
+        <div className="mb-2 flex items-center gap-1 px-2 text-xs text-[var(--muted-foreground)]">
+          <span className={drawer?.historyOnly ? "flex-1 font-semibold text-foreground" : "flex-1"}>历史对话</span>
+          <ConversationSearch onNavigate={() => drawer?.close()} />
+          {drawer?.historyOnly && (
+            <button type="button" aria-label="收起历史对话" title="收起历史对话" onClick={() => setHistoryCollapsed(true)} className="hidden rounded-md p-1 hover:bg-muted md:inline-flex">
+              <PanelLeftClose size={16} />
+            </button>
+          )}
+        </div>
+        {loadingSessions ? (
+          <SessionList
+            sessions={[]}
+            activeSessionId={activeSessionId}
+            loading
+            onSelect={onSelectSession}
+            onRename={onRenameSession}
+            onDelete={onDeleteSession}
+            compact
+          />
+        ) : onOrganizeSession ? (
+          <OrganizedSessionList
+            sessions={visibleSessions}
+            // Course grouping temporarily hidden pending further product
+            // work; passing [] keeps the list flat without touching the
+            // course data callers still fetch.
+            courses={[]}
+            workspaces={workspaces}
+            groupWorkspaces
+            onNewWorkspaceChat={onNewWorkspaceChat}
+            masteryTopics={masteryTopics}
+            readingCollections={readingCollections}
+            activeSessionId={activeSessionId}
+            liveSessionIds={liveSessionIds}
+            manualOrder={sessionOrder}
+            onReorder={handleReorderSessions}
+            onResetOrder={handleResetSessionOrder}
+            scrollRef={recentsScrollRef}
+            onSelect={(sessionId) => {
+              drawer?.close();
+              return onSelectSession(sessionId);
+            }}
+            onRename={onRenameSession}
+            onDelete={onDeleteSession}
+            onOrganize={onOrganizeSession}
+          />
+        ) : (
+          <SessionList
+            sessions={visibleSessions}
+            activeSessionId={activeSessionId}
+            onSelect={(sessionId) => {
+              drawer?.close();
+              return onSelectSession(sessionId);
+            }}
+            onRename={onRenameSession}
+            onDelete={onDeleteSession}
+            compact
+          />
+        )}
+      </section>
+    ) : null
+  );
+
+  if (drawer?.historyOnly) {
+    return (
+      <aside aria-label="阅读侧栏" className={`flex h-dvh shrink-0 flex-col border-r border-border bg-secondary ${historyCollapsed && !isMobile ? "w-11" : "w-56"}`}>
+        {historyCollapsed && !isMobile ? (
+          <button type="button" aria-label="展开历史对话" title="展开历史对话" onClick={() => setHistoryCollapsed(false)} className="m-1 grid size-9 place-items-center rounded-md hover:bg-muted">
+            <PanelLeftOpen size={17} />
+          </button>
+        ) : (
+          <div ref={recentsScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2 max-md:pt-12">
+            {history}
+          </div>
+        )}
+      </aside>
+    );
+  }
+
   /* ---- Collapsed state ---- */
   if (collapsed) {
     return (
@@ -190,7 +278,7 @@ export function SidebarShell({
           <Link
             href="/"
             prefetch={false}
-            aria-label="知学"
+            aria-label="忆径伴读"
             className="flex items-center justify-center transition-opacity duration-150 group-hover/sb:opacity-0"
           >
             <BrandLogo compact className="h-7 w-9" />
@@ -204,6 +292,7 @@ export function SidebarShell({
           </button>
         </div>
 
+        <DashboardLink active={pathname === "/"} onClick={() => drawer?.close()} compact />
         <SidebarHome collapsed onHomeClick={handleHomeClick} />
         <div className="min-h-0 w-full flex-1 overflow-y-auto overscroll-contain">
           <SidebarNav
@@ -246,12 +335,12 @@ export function SidebarShell({
   return (
     <aside
       style={{ "--sidebar-width": `${resize.width}px` } as CSSProperties}
-      className="relative flex h-dvh w-[var(--sidebar-width)] max-w-[45vw] shrink-0 flex-col bg-[var(--secondary)] max-md:w-[220px] max-md:max-w-[85vw]"
+      className="yj-sidebar relative flex h-dvh w-[var(--sidebar-width)] max-w-[45vw] shrink-0 flex-col bg-[var(--secondary)] max-md:w-[252px] max-md:max-w-[85vw]"
     >
       {/* Header: logo + collapse toggle */}
       <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
         <Link href="/" prefetch={false} className="group flex items-center gap-1.5">
-          <BrandLogo className="h-9 w-[97px] shrink-0" />
+          <BrandLogo className="h-10 w-[160px] shrink-0" />
         </Link>
         {/* The rail is a desktop affordance; in the drawer the scrim and the
             top-bar toggle already own "make this go away". */}
@@ -264,7 +353,9 @@ export function SidebarShell({
         </button>
       </div>
 
+      <DashboardLink active={pathname === "/"} onClick={() => drawer?.close()} />
       <SidebarHome onHomeClick={handleHomeClick} />
+      <div className="px-6 pt-6 pb-2 text-[11px] tracking-wide text-muted-foreground">学习工作台</div>
 
       {/* Modules and conversations share one scroll region below Home. */}
       <div
@@ -279,63 +370,7 @@ export function SidebarShell({
         />
 
         {/* Conversation history follows the module entries in the same scroller. */}
-        {showSessions &&
-        onSelectSession &&
-        onRenameSession &&
-        onDeleteSession ? (
-          <section className="mt-3 px-2 pt-0.5">
-            {!onOrganizeSession && <div className="mb-2 px-2 text-xs text-[var(--muted-foreground)]">{t("Recent")}</div>}
-            {loadingSessions ? (
-              <SessionList
-                sessions={[]}
-                activeSessionId={activeSessionId}
-                loading
-                onSelect={onSelectSession}
-                onRename={onRenameSession}
-                onDelete={onDeleteSession}
-                compact
-              />
-            ) : onOrganizeSession ? (
-              <OrganizedSessionList
-                sessions={visibleSessions}
-                // Course grouping temporarily hidden pending further product
-                // work; passing [] keeps the list flat without touching the
-                // course data callers still fetch.
-                courses={[]}
-                workspaces={workspaces}
-                groupWorkspaces
-                onNewWorkspaceChat={onNewWorkspaceChat}
-                masteryTopics={masteryTopics}
-                readingCollections={readingCollections}
-                activeSessionId={activeSessionId}
-                liveSessionIds={liveSessionIds}
-                manualOrder={sessionOrder}
-                onReorder={handleReorderSessions}
-                onResetOrder={handleResetSessionOrder}
-                scrollRef={recentsScrollRef}
-                onSelect={(sessionId) => {
-                  drawer?.close();
-                  return onSelectSession(sessionId);
-                }}
-                onRename={onRenameSession}
-                onDelete={onDeleteSession}
-                onOrganize={onOrganizeSession}
-              />
-            ) : (
-              <SessionList
-                sessions={visibleSessions}
-                activeSessionId={activeSessionId}
-                onSelect={(sessionId) => {
-                  drawer?.close();
-                  return onSelectSession(sessionId);
-                }}
-                onRename={onRenameSession}
-                onDelete={onDeleteSession}
-                compact
-              />
-            )}
-          </section>
-        ) : null}
+        {history}
       </div>
 
       {/* Secondary nav + footer */}
@@ -382,5 +417,16 @@ export function SidebarShell({
         </div>
       )}
     </aside>
+  );
+}
+
+function DashboardLink({ active, onClick, compact = false }: { active: boolean; onClick: () => void; compact?: boolean }) {
+  return (
+    <Link href="/" onNavigate={onClick} aria-current={active ? "page" : undefined} aria-label="首页"
+      className={`relative flex items-center rounded-lg transition-colors ${compact ? "mx-auto mt-1 size-9 justify-center" : "mx-2 mt-1 min-h-8 gap-2 px-2.5 text-[13px]"} ${active ? "bg-accent font-medium text-foreground" : "text-foreground/85 hover:bg-background/60"}`}>
+      <House size={compact ? 18 : 15} strokeWidth={1.7} />
+      {!compact && <span>首页</span>}
+      <NavigationPending compact={compact} />
+    </Link>
   );
 }

@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --font-sans: Inter, "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Noto Serif SC", Georgia, serif;
+}
+
 /* Feature-page standards. Queries measure usable content after the sidebar
    and gutters, so the same cards behave consistently in both route groups. */
 .dt-page-container {
@@ -1471,4 +1476,128 @@ a[href^="#dt-material-"]:hover {
 .watching-surface[data-browsing] .watching-mobile-tabs {
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Yijing brand tokens extend the existing theme system and all old surfaces. */
+:root, .theme-snow {
+  --yj-canvas: #f7f9fc;
+  --primary: #3678f5;
+  --primary-foreground: #fff;
+  --ring: #3678f5;
+  --yj-tint: #edf3ff;
+  --border: #e8ecf2;
+  --secondary: #fff;
+  --accent: #edf3ff;
+}
+:root[data-accent="green"] { --primary: #209c71; --ring: #209c71; --yj-tint: #edf8f3; --accent: #edf8f3; }
+:root[data-accent="purple"] { --primary: #8655e5; --ring: #8655e5; --yj-tint: #f3effc; --accent: #f3effc; }
+:root[data-accent="orange"] { --primary: #ba5817; --ring: #e98032; --yj-tint: #fff4eb; --accent: #fff4eb; }
+:root[data-accent="pink"] { --primary: #bb3970; --ring: #dd578b; --yj-tint: #fff0f5; --accent: #fff0f5; }
+:root.dark, :root.theme-glass { --yj-canvas: var(--background); --secondary: var(--card); --border: #ffffff1c; --yj-tint: color-mix(in srgb, var(--primary) 16%, var(--card)); --accent: var(--yj-tint); }
+:root.dark[data-accent="blue"] { --primary: #8bb3ff; --ring: #8bb3ff; --primary-foreground: #11233f; }
+:root.dark[data-accent="green"] { --primary: #6ed4ae; --primary-foreground: #102b21; }
+:root.dark[data-accent="purple"] { --primary: #b99af7; --primary-foreground: #271745; }
+:root.dark[data-accent="orange"] { --primary: #f4ae7c; --primary-foreground: #3c210f; }
+:root.dark[data-accent="pink"] { --primary: #f29abb; --primary-foreground: #3a1625; }
+body { font-family: var(--font-sans), "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif; font-size: 16px; line-height: 1.75; }
+.yj-sidebar { border-right: 1px solid var(--border); padding-top: 15px; }
+.yj-sidebar > div:first-child { height: 60px; }
+.yj-sidebar nav a { min-height: 44px; font-size: 14px; border-radius: 10px; }
+.yj-sidebar nav svg { width: 19px; height: 19px; }
+.yj-sidebar > div:nth-child(2) { padding: 12px 16px 0; }
+.yj-sidebar > div:nth-child(2) > a { justify-content: center; min-height: 43px; border-radius: 11px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 550; }
+.yj-sidebar > div:nth-child(2) > a svg { width: 18px; height: 18px; }
+.yj-home-body { overflow-y: auto; display: block; background: var(--yj-canvas); scrollbar-gutter: stable; }
+.yj-welcome { width: min(100%,960px); margin: 0 auto; padding: 36px 24px 24px; }
+.yj-welcome span { color: var(--muted-foreground); font-size: 11px; letter-spacing: .1em; }
+.yj-welcome h1 { font-size: 32px; letter-spacing: -.04em; font-weight: 600; margin-top: 10px; line-height: 1.4; }
+.yj-welcome p { font-size: 12px; color: var(--muted-foreground); margin-top: 10px; }
+.yj-reader-welcome { padding: 30px 24px; }
+.yj-reader-welcome h1 { font-size: 24px; }
+.yj-home-body > div:has(textarea) { max-width: 960px; }
+.yj-home-body textarea { min-height: 112px; font-size: 16px; line-height: 1.75; }
+.chat-preview-shell [data-chat-column="true"] { max-width: 880px; }
+@media(max-width:767px) { .yj-welcome { padding: 28px 20px 22px; } .yj-welcome h1 { font-size: 27px; } }
+@media(prefers-reduced-motion:reduce) { .yj-sidebar * { transition: none!important; } }
+
+/* The focused textbook route shares the PDF renderer with the standard chat reader. */
+.yj-focus-reader { container-type: inline-size; }
+.yj-focus-reader-toolbar { min-height: 54px; padding: 8px 112px 8px 12px; }
+.yj-focus-reader-toolbar select { max-width: min(190px, 32vw); font-size: 13px; }
+.yj-focus-reader .pdf-toolbar {
+  min-height: 42px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+}
+.yj-focus-reader .pdf-toolbar button,
+.yj-focus-reader .pdf-toolbar select,
+.yj-focus-reader .pdf-toolbar input {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+.yj-focus-reader .pdf-hint { padding-inline: 12px; color: var(--muted-foreground); }
+.yj-focus-reader .pdf-surface { min-height: 0; border-radius: 0; background: var(--yj-canvas); }
+.yj-focus-reader .pdf-surface .PdfHighlighter {
+  overflow-y: scroll;
+  overflow-anchor: none;
+}
+.yj-reader-directory {
+  position: absolute;
+  z-index: 12;
+  top: 100%;
+  left: 10px;
+  width: min(350px, calc(100vw - 22px));
+  max-height: min(64dvh, 580px);
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 30px #11182724;
+}
+.yj-reader-directory button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+}
+.yj-reader-directory button:hover,
+.yj-reader-directory button[aria-current="location"] { background: var(--muted); }
+.yj-reader-directory button[data-current="true"],
+.yj-reader-directory button[aria-current="location"] { color: var(--primary); }
+.yj-reader-directory button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.yj-reader-directory button svg { flex-shrink: 0; }
+.yj-reader-directory ul { padding-left: 14px; }
+.yj-reader-directory small { color: var(--muted-foreground); }
+@container (min-width: 1180px) {
+  .yj-focus-reader:has(.pdf-toolbar) > .yj-focus-reader-toolbar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 2;
+    border: 0;
+    padding-right: 0;
+  }
+  .yj-focus-reader .pdf-toolbar {
+    min-height: 54px;
+    justify-content: center;
+    padding-inline: 410px 112px;
+  }
+  .yj-focus-reader:has(.pdf-toolbar) > .yj-reader-search {
+    position: absolute;
+    top: 54px;
+    left: 12px;
+    z-index: 8;
+    width: min(420px, 95%);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
 }

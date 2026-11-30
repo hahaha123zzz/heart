@@ -94,22 +94,6 @@ const parseEdgeWeight = (properties: Record<string, unknown> | undefined): numbe
 const safeNodeLabel = (labels: unknown, fallbackId: string): string =>
   Array.isArray(labels) ? labels.join(', ') : fallbackId
 
-export type NodeType = {
-  x: number
-  y: number
-  label: string
-  size: number
-  color: string
-  highlighted?: boolean
-}
-export type EdgeType = {
-  label: string
-  originalWeight?: number
-  size?: number
-  color?: string
-  hidden?: boolean
-}
-
 // Create a new graph instance with the raw graph data
 export const createSigmaGraph = async (rawGraph: RawGraph | null): Promise<UndirectedGraph | null> => {
   if (!rawGraph || !rawGraph.nodes.length) return null

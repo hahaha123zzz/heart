@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { UndirectedGraph } from 'graphology'
 import type Sigma from 'sigma'
-import type { NodeType, EdgeType } from './useLightragGraph'
+import type { NodeType, EdgeType } from './types'
 import { createSelectors } from './selectors'
 export type RawNodeType = { id: string; labels: string[]; properties: Record<string, unknown>; size: number; degree: number; color?: string }
 export type RawEdgeType = { id: string; source: string; target: string; properties: Record<string, unknown>; dynamicId?: string }

@@ -10,9 +10,9 @@ import {
 import { browserStorage } from "@/shared/storage";
 
 const WIDTH_KEY = "deeptutor.sidebar.width";
-const MIN_WIDTH = 220;
+const MIN_WIDTH = 248;
 const MAX_WIDTH = 480;
-const DEFAULT_WIDTH = 220;
+const DEFAULT_WIDTH = 256;
 
 function clampWidth(width: number, max: number) {
   return Math.round(Math.max(MIN_WIDTH, Math.min(max, width)));

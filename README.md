@@ -151,16 +151,23 @@ Copy-Item .env.example .env
 
 密钥不要提交。学生个人模型 Key 用 `HEART_MODEL_ENCRYPTION_KEY` 加密存储，**换 key 后旧密文解不开**，只能让学生重新填。
 
-## 7. 启动方式 A：单服务 Demo（最快看到页面）
+## 7. 构建 Next.js 学生端
+
+在目标操作系统用 Node.js 24.15.0 构建同一个发行提交。Next.js 提供学生页面，PDF 阅读器由同目录下的源码和锁文件生成。
 
 ```powershell
-cd project/integration/discrete-math-tutor
-.venv/Scripts/python.exe -X utf8 -m scripts.start_server --port 8000
+cd project/vendor/DeepTutor/web
+npm ci
+npm ci --prefix tools/pdf-reader
+npm run build --prefix tools/pdf-reader
+$env:NEXT_PUBLIC_AUTH_ENABLED = "true"
+$env:DEEPTUTOR_AUTH_ENABLED = "true"
+npm run build
 ```
 
-或双击 `3-start-api.bat`。这是宿主 API + SSE + 原页面，没有 Next 工作台、没有上游 worker；功能与 8000 学生端不完全一致。
+构建脚本将静态文件与 `public` 一起放入 `.next/standalone`。发布到 Linux 时，在 Linux 重新安装依赖并构建。
 
-## 8. 启动方式 B：本机 8000 三服务（与现有体验一致的结构）
+## 8. 启动学生端
 
 在 `project/integration/discrete-math-tutor` 下，用可运行部署脚本的解释器（需 `psycopg`、`cryptography`、`psutil`、`filelock`、`httpx`）：
 
@@ -173,9 +180,9 @@ python deploy/student_release.py verify --release <deploy>/releases/<id>
 python deploy/setup_student_local.py --root <deploy> --project-env .env `
     --assets <教材目录> --python <python.exe> --node <node.exe>
 
-# 3) 预检 + 起三服务（就绪后才返回）
+# 3) 将第 7 节的构建产物放到所选发行目录的 project/vendor/DeepTutor/web/.next
+# 在 private/runtime.env 设置 HEART_SINGLE_BACKEND=1，使用同一个 ASGI 后端
 python deploy/run_student_release.py --root <deploy> --service host   --check
-python deploy/run_student_release.py --root <deploy> --service worker --check
 python deploy/run_student_release.py --root <deploy> --service web    --check
 python deploy/manage_student_local.py start --root <deploy>
 
@@ -183,7 +190,7 @@ python deploy/manage_student_local.py start --root <deploy>
 python deploy/manage_student_local.py status|restart|stop --root <deploy>
 ```
 
-默认端口：Next 工作台 `8000`、宿主 `18000`、worker `18001`（`HEART_WEB_PORT` / `HEART_HOST_PORT` / `HEART_WORKER_PORT`，均绑定 `127.0.0.1`）。账号密码、日志、`services.json` 都在 `<deploy>/private`，不会进网页资源或 Git。
+本机默认由 Next.js 在 `8000` 提供页面，后端在 `18000` 提供 API 和 WebSocket，均绑定 `127.0.0.1`。账号密码、日志、`services.json` 放在 `<deploy>/private`。线上通过 HTTPS 反代访问 Next.js，并保留上一份发行包以便回退。
 
 `setup_student_local.py` 只写基础项；检索相关还要在 `<deploy>/private/runtime.env` 补原值（`LIGHTRAG_QUERY_ENV_FILE`、`LIGHTRAG_CANDIDATE_PATH`、`LIGHTRAG_EMBED_SNAPSHOT`、`RAG_RERANK_MODEL`、`FASTEMBED_CACHE_PATH` 等），否则阅读引用、候选检索会退化或不可用。
 

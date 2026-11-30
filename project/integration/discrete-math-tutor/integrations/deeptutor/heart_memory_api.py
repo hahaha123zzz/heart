@@ -60,6 +60,8 @@ def install_heart_memory(app) -> None:
     from deeptutor.services.session.context_builder import set_external_history_handlers
     async def prepare_context(context):
         await memory.prepare_turn(context)
+        from integrations.deeptutor.yijing_store import prepare_preferences
+        await prepare_preferences(context)
         from integrations.deeptutor.assessment_delivery import prepare_control
         await prepare_control(context)
     set_external_context_preparer(prepare_context)

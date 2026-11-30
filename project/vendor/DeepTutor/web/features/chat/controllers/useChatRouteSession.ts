@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useSearchParams, useRouter } from "next/navigation";
 import { useMemo } from "react";
 
 export function routeSessionId(value: string | undefined): string | null {
@@ -25,9 +25,12 @@ export function shouldRevalidateCachedSession(input: {
 export function useChatRouteSession() {
   const params = useParams<{ sessionId?: string }>();
   const router = useRouter();
+  const pathname = usePathname();
+  const query = useSearchParams();
+  const readingSession = pathname.startsWith("/textbooks/") ? query.get("conversationId") || undefined : undefined;
   const sessionId = useMemo(
-    () => routeSessionId(params.sessionId),
-    [params.sessionId],
+    () => routeSessionId(params.sessionId || readingSession),
+    [params.sessionId, readingSession],
   );
   return { router, sessionId };
 }

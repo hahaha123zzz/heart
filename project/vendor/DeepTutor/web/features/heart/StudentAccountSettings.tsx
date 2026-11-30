@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import {useEffect,useState} from "react";
 import {apiFetch} from "@/lib/api";
 
@@ -15,6 +14,6 @@ export default function StudentAccountSettings(){
   <label className="flex gap-2 text-sm"><input type="checkbox" disabled={!ui||busy} checked={ui?.code_block_wrap_long_lines??false} onChange={e=>setUi(ui?{...ui,code_block_wrap_long_lines:e.target.checked}:ui)}/>代码长行自动换行</label>
   <button type="submit" disabled={!ui||busy} className="rounded border border-border px-3 py-2 text-sm disabled:opacity-50">保存显示设置</button></form>
   {!ui&&<button type="button" onClick={()=>setReload(x=>x+1)} className="mt-3 underline">重新读取账号设置</button>}{status&&<p role="status" className="mt-3 text-sm">{status}</p>}
-  <h3 className="mt-6 font-medium">教学偏好与生效范围</h3><p className="mt-2 text-sm text-muted-foreground">回答长度、举例、节奏和讲练顺序统一保存在我的记忆。长期记忆开启时用于后续辅导；关闭后不读取。本轮在聊天中明确提出的要求优先，不会自动改写长期偏好。</p><Link href="/memory" className="mt-3 inline-block text-sm underline">管理教学偏好</Link>
+  <h3 className="mt-6 font-medium">教学偏好与生效范围</h3><p className="mt-2 text-sm text-muted-foreground">回答长度、举例、节奏和讲练顺序在学习偏好页保存，用于后续辅导。本轮明确要求优先，不会自动改写长期偏好；其他长期记忆仍由记忆开关控制。</p>
  </section>
 }

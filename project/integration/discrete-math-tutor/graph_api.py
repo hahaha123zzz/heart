@@ -21,6 +21,18 @@ PDF_DIR = ROOT / 'knowledge' / 'pdf'
 DISCRETE_MAPPING = 'textbook-structure-v1'
 
 
+def _chapter_allowed(chapter, candidate):
+    from deeptutor.multi_user.learning_access import learning_material_allowed
+    sources=json.loads((candidate/'source_map.json').read_text('utf-8'))
+    source=sources.get(f'chapter_{chapter:02d}.generated.pdf')
+    return bool(source and learning_material_allowed(source['version'][:16]))
+
+def _authorize_chapter(chapter, course_id, expected=None):
+    record,candidate=graph.release(course_id,expected)
+    if not _chapter_allowed(chapter,candidate):
+        raise HTTPException(404,'教材图谱不存在或未授权')
+    return record,candidate
+
 def _identity(payload):
     if not payload or not payload.user_id or not payload.username:
         raise HTTPException(401, '请先登录')
@@ -105,10 +117,13 @@ def current_release(response: Response, course_id: str = Query(default=graph.COU
         return {'course_id': 'discrete-math', 'release_id': _release_id(), 'status': 'published',
                 'catalog_sha256': _release_id(), 'max_nodes': graph.MAX_NODES,
                 'chapters': list(range(1, 11))}
-    record, _ = graph.release(course_id)
+    record, candidate = graph.release(course_id)
+    chapters = [chapter for chapter in range(1, 12) if _chapter_allowed(chapter, candidate)]
+    if not chapters:
+        raise HTTPException(404, "教材图谱不存在或未授权")
     response.headers['Cache-Control'] = 'no-store'
     return {k: record[k] for k in ('course_id', 'release_id', 'status', 'catalog_sha256')} | \
-           {'max_nodes': graph.MAX_NODES, 'chapters': list(range(1, 12))}
+           {'max_nodes': graph.MAX_NODES, 'chapters': chapters}
 
 
 @router.get('/subgraph')
@@ -123,6 +138,7 @@ def subgraph(response: Response, chapter: int = Query(default=1, ge=1, le=11),
     if not PSYCHOLOGY:
         return _discrete_payload(chapter, q, focus, limit)
     student, vendor = _identity(payload)
+    _authorize_chapter(chapter, course_id, release_id)
     return graph._read(course_id, release_id, chapter, q.strip(), focus, limit, student, vendor)
 
 
@@ -149,6 +165,7 @@ def node(response: Response, id: str = Query(min_length=1, max_length=256),
             'mappings': [],
         }
     student, vendor = _identity(payload)
+    _authorize_chapter(chapter, course_id, release_id)
     return graph._read(course_id, release_id, chapter, '', id, 1, student, vendor, detail=True)
 
 
@@ -161,7 +178,7 @@ def document(chapter: int = Query(ge=1, le=11), release_id: str = Query(min_leng
         if not path.is_file():
             raise HTTPException(404, '教材文件不存在')
         return FileResponse(path, media_type='application/pdf', headers={'Cache-Control': 'no-store'})
-    record, candidate = graph.release(expected=release_id)
+    record, candidate = _authorize_chapter(chapter, graph.COURSE, release_id)
     name = f'chapter_{chapter:02d}.generated.pdf'
     source = json.loads((candidate / 'source_map.json').read_text('utf-8'))[name]
     path = graph._contained_regular_file(candidate / 'input', candidate / 'input/chapters' /
